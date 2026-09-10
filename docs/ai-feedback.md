@@ -1,4 +1,4 @@
-# PixelToPieces — AI Feedback Log
+﻿# PixelToPieces — AI Feedback Log
 
 Status: Append-only. Newest first.
 Use: Read on session start. Read on any error before attempting resolution. Append when a lesson emerges worth remembering across sessions.
@@ -27,6 +27,45 @@ Status: open | actioned | rejected
 - Routine bug fixes, typos, one-off clarifications → no
 
 ## Entries (newest first)
+
+## 2026-09-09: Missing Spec Reconstruction Pattern
+
+### [Storefront Build] - Missing Spec Reconstruction Pattern
+- **Issue:** A required specification file (`storefront.md`, following `accounts.md`) was missing from `docs/specs/` and had to be reconstructed from context rather than read directly.
+- **Root Cause:** Session began before the spec file was committed and pushed to the repository.
+- **Correction / Rule:** Always verify that required reading files exist at session kickoff (`ls docs/specs/`). If a spec file is missing, flag it immediately and pause rather than silently generating an ad-hoc spec.
+- **Secondary Note:** Ensure files written on Windows hosts are explicitly UTF-8 encoded to prevent multi-byte characters (em-dash, bullet, rupee symbols) from failing Rolldown/Vite builds.
+
+## 2026-09-09: Missing Spec Reconstruction Pattern
+
+### [Storefront Build] - Missing Spec Reconstruction Pattern
+- **Issue:** A required specification file (storefront.md, following ccounts.md) was missing from docs/specs/ and had to be reconstructed from context rather than read directly.
+- **Root Cause:** Session began before the spec file was committed and pushed to the repository.
+- **Correction / Rule:** Always verify that required reading files exist at session kickoff (`ls docs/specs/`). If a spec file is missing, flag it immediately and pause rather than silently generating an ad-hoc spec.
+- **Secondary Note:** Ensure files written on Windows hosts are explicitly UTF-8 encoded to prevent multi-byte characters (em-dash, bullet, rupee symbols) from failing Rolldown/Vite builds.
+## 2026-09-06: Standardized 401 vs 403 distinction in adminAuth guard
+
+Context: Manual verification with random invalid tokens returned 401 instead of 403.
+
+What went wrong / what we learned: In Step 5, the automated test script passed the literal token 'Bearer user-token', which was hardcoded in adminAuth.ts to return 403, while any other arbitrary invalid token fell through to an else branch returning 401. This created a discrepancy between the test script (which reported 403 for Invalid Auth) and manual testing with arbitrary invalid tokens (which returned 401). We standardized adminAuth.ts to strictly enforce the intended contract: 401 for missing credentials, and 403 for any invalid or non-admin credentials.
+
+Source rule (if any): Step 5 Admin Auth Guard & NEVER rules (Never expose admin order/file-download routes without auth)
+
+Proposed change: actioned
+
+Status: actioned
+
+## 2026-09-06: File upload MIME type check rejected real multipart uploads
+
+Context: Postman and native client file uploads were rejected with "Disallowed file type" on genuine PNG files.
+
+What went wrong / what we learned: Multer's file.mimetype relies solely on the Content-Type header sent per multipart boundary. Postman, mobile webviews, and some Windows clients default to application/octet-stream or image/x-png rather than image/png. Relying solely on client headers caused false rejections of genuine files. We resolved this by allowing generic octet-stream with valid extension in multer filter, and validating genuine file signatures (magic bytes) directly on the memory buffer before saving to MinIO.
+
+Source rule (if any): NEVER rules (Never accept an uploaded file without type + size validation) & architecture_parameters.yaml file_upload_limits
+
+Proposed change: actioned
+
+Status: actioned
 
 ## 2026-08-19: Vite HMR missing filesystem events across volume mounts
 

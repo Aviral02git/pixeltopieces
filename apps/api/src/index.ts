@@ -2,17 +2,58 @@ import express from 'express';
 import cors from 'cors';
 import { Client } from 'pg';
 import { createClient } from 'redis';
+import session from 'express-session';
+import RedisStore from 'connect-redis';
 import { DotenvSecretsAdapter } from './infrastructure/adapters/DotenvSecretsAdapter';
 import { MinioStorageAdapter } from './infrastructure/adapters/MinioStorageAdapter';
 import productRoutes from './routes/products';
 import uploadRoutes from './routes/uploads';
 import adminProductRoutes from './routes/admin/products';
+import authRoutes from './routes/auth';
+import contactRoutes from './routes/contact';
 
 const app = express();
-app.use(cors());
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      callback(null, true);
+    },
+    credentials: true,
+  })
+);
 app.use(express.json());
+
 const secrets = new DotenvSecretsAdapter();
 const port = secrets.getSecret('PORT') || 3000;
+
+// Configure Redis client for session store
+const redisUrl = process.env.REDIS_URL || 'redis://redis:6379';
+const sessionRedisClient = createClient({ url: redisUrl });
+sessionRedisClient.connect().catch((err) => {
+  console.error('Redis connection error for session store:', err);
+});
+
+const redisStore = new RedisStore({
+  client: sessionRedisClient,
+  prefix: 'sess:',
+});
+
+app.use(
+  session({
+    store: redisStore,
+    secret: process.env.SESSION_SECRET || 'dev-session-secret-change-in-production',
+    resave: false,
+    saveUninitialized: false,
+    name: 'pxp_session',
+    cookie: {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: 7 * 24 * 60 * 60 * 1000, // 7-day sliding TTL
+    },
+  })
+);
 
 app.get('/health', async (req, res) => {
   const status: any = { db: 'down', redis: 'down', minio: 'down' };
@@ -55,9 +96,24 @@ app.get('/health', async (req, res) => {
   }
 });
 
+// Verification route for session creation & persistence
+app.get('/api/v1/auth/test-session', (req, res) => {
+  if (!req.session.views) {
+    req.session.views = 1;
+  } else {
+    req.session.views += 1;
+  }
+  res.status(200).json({
+    sessionId: req.sessionID,
+    views: req.session.views,
+  });
+});
+
+app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/products', productRoutes);
 app.use('/api/v1/uploads', uploadRoutes);
 app.use('/api/v1/admin/products', adminProductRoutes);
+app.use('/api/v1/contact', contactRoutes);
 
 app.listen(port as number, '0.0.0.0', () => {
   console.log(`Backend API running on port ${port}`);

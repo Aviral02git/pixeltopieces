@@ -12,13 +12,13 @@ export class MailhogEmailAdapter implements EmailPort {
     });
   }
 
-  async sendEmail(to: string, subject: string, body: string): Promise<void> {
+  async sendEmail(to: string, subject: string, body: string, from: string = 'no-reply@pixeltopieces.local'): Promise<void> {
     await this.transporter.sendMail({
-      from: '"PixelToPieces" <no-reply@pixeltopieces.com>',
+      from,
       to,
       subject,
       text: body,
-      html: `<p>${body}</p>`
+      html: `<p style="white-space: pre-line;">${body}</p>`,
     });
   }
 }

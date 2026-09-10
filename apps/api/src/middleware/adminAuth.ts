@@ -12,7 +12,7 @@ export const adminAuth = (req: Request, res: Response, next: NextFunction): void
     return;
   }
 
-  let adminToken;
+  let adminToken: string;
   try {
     adminToken = secretsAdapter.getSecret('ADMIN_API_TOKEN');
   } catch (err) {
@@ -22,9 +22,7 @@ export const adminAuth = (req: Request, res: Response, next: NextFunction): void
 
   if (authHeader === `Bearer ${adminToken}`) {
     next();
-  } else if (authHeader === 'Bearer user-token') {
-    res.status(403).json({ error: 'Forbidden: Requires admin privileges' });
   } else {
-    res.status(401).json({ error: 'Unauthorized: Invalid credentials' });
+    res.status(403).json({ error: 'Forbidden: Requires admin privileges' });
   }
 };

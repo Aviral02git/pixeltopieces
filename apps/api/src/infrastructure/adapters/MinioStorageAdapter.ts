@@ -16,7 +16,7 @@ export class MinioStorageAdapter implements StorageAdapter {
 
   async uploadFile(bucketName: string, objectName: string, buffer: Buffer, contentType: string): Promise<string> {
     await this.client.putObject(bucketName, objectName, buffer, buffer.length, {
-      'Content-Type': contentType
+      'Content-Type': contentType,
     });
     return objectName;
   }
@@ -28,5 +28,24 @@ export class MinioStorageAdapter implements StorageAdapter {
     } catch (e) {
       return false;
     }
+  }
+
+  async fileExists(bucketName: string, objectName: string): Promise<boolean> {
+    try {
+      await this.client.statObject(bucketName, objectName);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async getFileStream(bucketName: string, objectName: string): Promise<{ stream: NodeJS.ReadableStream; contentType: string; size: number }> {
+    const stat = await this.client.statObject(bucketName, objectName);
+    const stream = await this.client.getObject(bucketName, objectName);
+    return {
+      stream,
+      contentType: (stat.metaData && stat.metaData['content-type']) || 'application/octet-stream',
+      size: stat.size,
+    };
   }
 }

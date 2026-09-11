@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { requireAuth } from '../middleware/requireAuth';
+import { mergeGuestCart } from './cart';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -57,8 +58,11 @@ router.post('/signup', async (req: Request, res: Response): Promise<void> => {
       },
     });
 
+    // Capture guest session ID before session regeneration
+    const guestSessionId = req.sessionID;
+
     // Regenerate session upon signup for consistency and defense against session fixation
-    req.session.regenerate((err) => {
+    req.session.regenerate(async (err) => {
       if (err) {
         console.error('Session regenerate error on signup:', err);
         res.status(500).json({ error: 'Failed to establish session' });
@@ -66,6 +70,16 @@ router.post('/signup', async (req: Request, res: Response): Promise<void> => {
       }
 
       req.session.customerId = customer.id;
+
+      // Merge guest cart if items existed
+      if (guestSessionId) {
+        try {
+          await mergeGuestCart(guestSessionId, customer.id);
+        } catch (mergeErr) {
+          console.error('[Cart Merge] Error merging guest cart on signup:', mergeErr);
+        }
+      }
+
       req.session.save((saveErr) => {
         if (saveErr) {
           console.error('Session save error on signup:', saveErr);
@@ -119,8 +133,11 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    // Capture guest session ID before session regeneration
+    const guestSessionId = req.sessionID;
+
     // Regenerate session upon login to avoid session fixation
-    req.session.regenerate((err) => {
+    req.session.regenerate(async (err) => {
       if (err) {
         console.error('Session regenerate error on login:', err);
         res.status(500).json({ error: 'Failed to establish session' });
@@ -128,6 +145,16 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
       }
 
       req.session.customerId = customer.id;
+
+      // Merge guest cart into customer account
+      if (guestSessionId) {
+        try {
+          await mergeGuestCart(guestSessionId, customer.id);
+        } catch (mergeErr) {
+          console.error('[Cart Merge] Error merging guest cart on login:', mergeErr);
+        }
+      }
+
       req.session.save((saveErr) => {
         if (saveErr) {
           console.error('Session save error on login:', saveErr);

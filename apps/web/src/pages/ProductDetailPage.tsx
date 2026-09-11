@@ -1,5 +1,6 @@
 ﻿import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import { useCart } from '../context/CartContext';
 import { 
   Layers, 
   ArrowLeft, 
@@ -75,6 +76,7 @@ export default function ProductDetailPage() {
 
   // Toast state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const { addToCart, actionLoading } = useCart();
 
   // 1. Fetch Product Metadata
   useEffect(() => {
@@ -218,15 +220,28 @@ export default function ProductDetailPage() {
     }
   };
 
-  const handleAddToCart = () => {
+  const handleAddToCart = async () => {
     if (!uploadedFile) {
       setToastMessage('Please upload your print-ready artwork file before adding to cart.');
       setTimeout(() => setToastMessage(null), 4000);
       return;
     }
 
-    setToastMessage(`Success! Configured ${quantity.toLocaleString()} units added to production queue (Cart checkout active in Sprint 3).`);
-    setTimeout(() => setToastMessage(null), 5000);
+    if (!product) return;
+
+    try {
+      await addToCart({
+        productId: product.id,
+        quantity,
+        options: selectedOptions,
+        artworkFileId: uploadedFile.fileId,
+      });
+      setToastMessage(`Added ${quantity.toLocaleString()} units to production cart!`);
+      setTimeout(() => setToastMessage(null), 4000);
+    } catch (err: any) {
+      setToastMessage(err.message || 'Failed to add item to cart');
+      setTimeout(() => setToastMessage(null), 4000);
+    }
   };
 
   // Group variants by axis
@@ -668,7 +683,7 @@ export default function ProductDetailPage() {
               <button
                 type="button"
                 onClick={handleAddToCart}
-                disabled={calculating}
+                disabled={calculating || actionLoading}
                 className="w-full bg-[#173424] hover:bg-[#122b1d] text-white py-4 px-6 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2.5 shadow-lg shadow-emerald-950/20 hover:-translate-y-0.5 disabled:opacity-50"
               >
                 <ShoppingCart className="w-4 h-4 text-emerald-400" />

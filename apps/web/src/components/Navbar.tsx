@@ -2,10 +2,12 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Layers, ShoppingCart, LogIn, LogOut, UserCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 
 export default function Navbar() {
   const location = useLocation();
   const { customer, loading, logout } = useAuth();
+  const { items, openDrawer } = useCart();
 
   const isActive = (path: string) => {
     if (path === '/' && location.pathname === '/') return true;
@@ -126,18 +128,21 @@ export default function Navbar() {
             </div>
           )}
 
-          {/* Cart Icon (Placeholder as required in prompt) */}
+          {/* Cart Icon with Live Badge & Drawer Trigger */}
           <div className="h-5 w-px bg-gray-200 mx-1 hidden sm:block"></div>
           <button
             type="button"
-            className="text-gray-500 hover:text-gray-800 p-2 rounded-lg hover:bg-gray-100 transition-colors relative"
-            title="Shopping Cart (Sprint 3 Scope)"
-            aria-label="Shopping Cart"
+            onClick={openDrawer}
+            className="text-gray-600 hover:text-[#173424] p-2 rounded-lg hover:bg-gray-100 transition-colors relative"
+            title={`Production Cart (${items.length} ${items.length === 1 ? 'item' : 'items'})`}
+            aria-label="Open Shopping Cart"
           >
             <ShoppingCart className="w-5 h-5" />
-            <span className="absolute top-1 right-1 bg-emerald-700 text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
-              0
-            </span>
+            {items.length > 0 && (
+              <span className="absolute top-1 right-1 bg-emerald-700 text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold animate-in zoom-in">
+                {items.length}
+              </span>
+            )}
           </button>
         </div>
       </div>

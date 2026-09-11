@@ -18,6 +18,15 @@ enum VariantAxis {
   specialty
 }
 
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PREFLIGHT_PENDING
+  PRODUCTION_QUEUED
+  SHIPPED
+  CANCELLED
+}
+
 model Product {
   id         String          @id @default(uuid()) @db.Uuid
   category   ProductCategory
@@ -66,6 +75,63 @@ model Customer {
   name          String?
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
+  orders        Order[]
 
   @@map("customers")
+}
+
+model Order {
+  id             String       @id @default(uuid()) @db.Uuid
+  orderNumber    String       @unique @map("order_number")
+  customerId     String?      @map("customer_id") @db.Uuid
+  customerEmail  String       @map("customer_email")
+  customerName   String       @map("customer_name")
+  customerPhone  String       @map("customer_phone")
+  status         OrderStatus  @default(PENDING_PAYMENT)
+  subtotal       Decimal      @db.Decimal(10, 2)
+  shippingFee    Decimal      @map("shipping_fee") @db.Decimal(10, 2)
+  taxAmount      Decimal      @map("tax_amount") @db.Decimal(10, 2)
+  grandTotal     Decimal      @map("grand_total") @db.Decimal(10, 2)
+  shippingMethod String       @map("shipping_method")
+  paymentMethod  String       @default("SIMULATED_PAYMENT") @map("payment_method")
+  paymentId      String?      @map("payment_id")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  customer       Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items          OrderItem[]
+  address        OrderAddress?
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id            String   @id @default(uuid()) @db.Uuid
+  orderId       String   @map("order_id") @db.Uuid
+  productId     String   @map("product_id")
+  productName   String   @map("product_name")
+  quantity      Int
+  unitPrice     Decimal  @map("unit_price") @db.Decimal(10, 2)
+  totalPrice    Decimal  @map("total_price") @db.Decimal(10, 2)
+  options       Json
+  artworkFileId String   @map("artwork_file_id")
+
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_items")
+}
+
+model OrderAddress {
+  id       String  @id @default(uuid()) @db.Uuid
+  orderId  String  @unique @map("order_id") @db.Uuid
+  street   String
+  landmark String?
+  city     String
+  state    String
+  pincode  String
+  gstin    String?
+
+  order    Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_addresses")
 }

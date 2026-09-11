@@ -11,6 +11,9 @@ import uploadRoutes from './routes/uploads';
 import adminProductRoutes from './routes/admin/products';
 import authRoutes from './routes/auth';
 import contactRoutes from './routes/contact';
+import cartRoutes from './routes/cart';
+import checkoutRoutes from './routes/checkout';
+import orderRoutes from './routes/orders';
 
 const app = express();
 
@@ -114,6 +117,9 @@ app.use('/api/v1/products', productRoutes);
 app.use('/api/v1/uploads', uploadRoutes);
 app.use('/api/v1/admin/products', adminProductRoutes);
 app.use('/api/v1/contact', contactRoutes);
+app.use('/api/v1/cart', cartRoutes);
+app.use('/api/v1/checkout', checkoutRoutes);
+app.use('/api/v1/orders', orderRoutes);
 
 app.listen(port as number, '0.0.0.0', () => {
   console.log(`Backend API running on port ${port}`);

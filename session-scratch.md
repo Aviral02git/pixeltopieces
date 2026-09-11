@@ -1,4 +1,4 @@
-﻿# Session Scratch - Storefront & Accounts Module Build
+# Session Scratch - Storefront & Accounts Module Build
 
 Date: 2026-09-09
 Role: Dev B / Technical Collaborator
@@ -107,3 +107,91 @@ Goal: Execute Storefront Module Build (Step 1 to completion with mandatory human
   - Updated all 10 tasks across Storefront (Steps 1-5) and Accounts (Steps 1-5) to `Status = Done` and `Verified? = Yes`.
   - Maintained all existing formatting, column widths, and notes.
 - [x] **Sprint 2 Status:** 100% Complete & Verified. Zero mocked data, zero localStorage tokens, all Docker services healthy.
+
+# Sprint 3 - Cart, Checkout & Order Pipeline [COMPLETED - 100% VERIFIED]
+Date: 2026-09-10
+Goal: Execute Sprint 3 with mandatory step gates and end-to-end verification.
+
+## Sprint 3 Roadmap & Status:
+- [x] **Step 1: Cart Data Model & Session Storage (POST/GET/DELETE /api/v1/cart)** [COMPLETED & VERIFIED]
+  - Redis session-backed carts keyed by `cart:{sessionId}` (guest) or `cart:{customerId}` (authenticated).
+  - 7-day sliding TTL (604,800s) on every cart mutation/read.
+  - Endpoints fully operational: `GET /cart`, `POST /cart/items`, `PATCH /cart/items/:itemId`, `DELETE /cart/items/:itemId`, `DELETE /cart`.
+  - Authoritative server-side tiered pricing recalculation engine enforces MOQ (min 1,000, multiples of 1,000) and accurate tier calculations (1,000 cards @ ₹1.30 vs 2,000 @ ₹1.20, shapes +₹0.30/card vs +₹0.22/card).
+  - MinIO artwork existence verification rejects invalid/missing file uploads with 400 Bad Request.
+  - TypeScript compilation verified 100% clean (`npx tsc --noEmit`).
+  - Automated test suite `scripts/test-sprint3-step1.mjs` passed 41/41 assertions.
+- [x] **Step 2: Cart Storefront UI & Drawer & Dedicated /cart Page** [COMPLETED & VERIFIED]
+  - `CartContext` (`apps/web/src/context/CartContext.tsx`) built and wired in `App.tsx`: manages `items`, `itemCount`, `subtotal`, `loading`, `actionLoading`, `isDrawerOpen`, and exposes `addToCart`, `updateQuantity`, `removeItem`, `clearCart`, `openDrawer`, `closeDrawer`.
+  - Navbar (`apps/web/src/components/Navbar.tsx`) wired to CartContext with dynamic cart badge indicator (hidden on 0, live count on addition) and drawer toggle.
+  - Slide-out `CartDrawer` (`apps/web/src/components/CartDrawer.tsx`): smooth slide-in from right with backdrop overlay, live quantity steppers (+1,000 / -1,000 disabled at 1k MOQ), item removal, artwork thumbnail/MinIO verified proof badge, subtotal display, and empty state with "Browse Visiting Cards" CTA.
+  - Dedicated `CartPage` (`apps/web/src/pages/CartPage.tsx`) mounted at `/cart`: tabular layout with product specs, artwork proof preview/inspect link, quantity steppers, unit prices, line totals, order summary card with 18% GST calculation, and empty cart return-to-shop screen.
+  - `ProductDetailPage` (`apps/web/src/pages/ProductDetailPage.tsx`): wired "Add to Cart" to `addToCart` from CartContext, validates attached artwork proof, shows loading spinner, and automatically opens CartDrawer upon addition.
+  - Production build clean: `tsc -b && vite build` built in 613ms with 0 errors.
+  - Automated integration test suite `scripts/test-sprint3-step2.mjs` passed 10/10 assertions.
+- [x] **Step 3: Checkout Flow, Delivery Form & Guest Cart Merge** [COMPLETED & VERIFIED]
+  - Seamless Guest-to-Customer Cart Merge on Backend (`apps/api/src/routes/cart.ts` and `apps/api/src/routes/auth.ts`):
+    - `mergeGuestCart` captures `req.sessionID` prior to session regeneration upon login and signup.
+    - Automatically transfers line items into `cart:{customerId}`, combines quantities for identical products/shapes/artwork in 1k units, recalculates authoritative tier pricing (e.g. 1k + 1k = 2k units @ ₹1.42/card), and deletes the stale `cart:{sessionId}` key in Redis. Zero session fixation.
+  - Delivery & Pricing Breakdown API (`POST /api/v1/checkout/quote` mounted at `/api/v1/checkout`):
+    - Calculates server-side subtotal from Redis cart.
+    - Validates 6-digit Indian PIN codes and optional 15-char GSTIN.
+    - Computes Freight Fee: Standard = ₹150 (FREE on subtotal >= ₹3,000); Express = ₹350.
+    - Computes 18% GST applied to taxable Subtotal + Shipping.
+    - Computes accurate Grand Total.
+  - Commercial Checkout Page (`apps/web/src/pages/CheckoutPage.tsx`) mounted at `/checkout`:
+    - Responsive layout with breadcrumbs, order review, and empty cart guard.
+    - Inline account login modal for guest users to immediately merge cart without navigating away.
+    - Comprehensive delivery contact form: Full Name, Phone (+91 format), Work Email, Street/Unit, Landmark, City, State, PIN code, and Business GSTIN input credit field.
+    - Radio selector for Standard Freight vs. Express Press Priority with live quote re-calculation.
+    - Sticky order summary sidebar with line item thumbnails, subtotal, shipping fee, 18% GST breakdown, and Grand Total.
+  - Automated test suite `scripts/test-sprint3-step3.mjs` passed 16/16 assertions.
+  - Both backend (`npx tsc --noEmit`) and frontend (`npm run build`) pass cleanly with 0 errors.
+- [x] **Step 4: Order Pipeline, State Machine & Simulated Payment Gateway** [COMPLETED & VERIFIED]
+  - **Prisma Schema & Migrations (`apps/api/prisma/schema.prisma`):**
+    - Added `OrderStatus` enum (`PENDING_PAYMENT`, `PAID`, `PREFLIGHT_PENDING`, `PRODUCTION_QUEUED`, `SHIPPED`, `CANCELLED`).
+    - Added models: `Order`, `OrderItem`, and `OrderAddress`.
+    - Applied migration `20260910185156_add_order_pipeline_models` in PostgreSQL.
+    - Regenerated `@prisma/client` and verified database schema synchronization.
+  - **Order Pipeline API Routes (`apps/api/src/routes/orders.ts`):**
+    - Mounted router at `/api/v1/orders`.
+    - `POST /api/v1/orders`: Validates delivery payload with Zod, reads active cart from Redis (`cart:{sessionId}` or `cart:{customerId}`), generates sequential order identifier (`PXP-2026-XXXX`), calculates authoritative financials (Subtotal + Freight + 18% GST), and persists `Order`, `OrderAddress`, and `OrderItem` records with status `PENDING_PAYMENT`.
+    - `POST /api/v1/orders/:orderId/simulate-payment`:
+      - Handles `{ action: 'decline' }`: transitions order status to `CANCELLED` and returns HTTP 400 with payment rejection details.
+      - Handles `{ action: 'approve' }`: transitions order status to `PAID` and immediately advances pipeline state to `PRODUCTION_QUEUED`, assigns transaction ref `PAY_SIM_...`, wipes the active Redis cart, and dispatches an HTML/text commercial invoice email via `MailhogEmailAdapter` to both customer and `teampixeltopieces@gmail.com`.
+    - `GET /api/v1/orders/:orderId`: Returns complete order hierarchy with items, address, and live status.
+  - **Payment Sandbox Frontend Flow (`apps/web/src/components/PaymentModal.tsx` & `CheckoutPage.tsx`):**
+    - Checkout "Place Order & Proceed to Payment" creates the order and opens the sandbox modal with order number, customer name/email, and Grand Total formatted with `&#8377;`.
+    - Provides simulated action buttons: "Simulate Successful Payment" (emerald) and "Simulate Failed Payment" (rose).
+    - Failed payment shows an inline error alert banner with retry capability.
+    - Successful payment clears local `CartContext` and redirects to `/order-confirmed/:orderId`.
+  - **Order Confirmed Page (`apps/web/src/pages/OrderConfirmedPage.tsx`):**
+    - Mounted at `/order-confirmed/:orderId` with breadcrumbs, production queue badge, full order summary, delivery destination, payment transaction ID, and Heidelberg offset press guarantee.
+  - **Verification Pass:**
+    - Backend: `npx tsc --noEmit` verified 100% clean with 0 errors.
+    - Frontend: `npm run build` (`tsc -b && vite build`) completed with 0 errors.
+    - Automated test suite `scripts/test-sprint3-step4.mjs` executed and passed 10/10 assertions.
+- [x] **Step 5: Final End-to-End Verification Pass & Sprint 3 Closeout** [COMPLETED & VERIFIED]
+  - **Customer Order Endpoint (`apps/api/src/routes/orders.ts`):**
+    - Added `GET /api/v1/orders/my-orders` guarded by `requireAuth`.
+    - Queries PostgreSQL Prisma `Order` model filtered by customer session ID, ordered by `createdAt` descending.
+    - Includes `items` and `address`, returning `{ orders: [...] }`.
+  - **Frontend Account Dashboard Integration (`apps/web/src/pages/AccountPage.tsx`):**
+    - Dynamically queries `/api/v1/orders/my-orders` for authenticated customers.
+    - Displays detailed commercial order cards with Order Number, Date, Status Badges (`PRODUCTION_QUEUED`, `PAID`, `SHIPPED`, etc.), Grand Total with `&#8377;`, Delivery City, Line Items with Die-Cut shape and MinIO artwork proof tags.
+    - Provides a direct "View Confirmation / Invoice" action linking to `/order-confirmed/:orderId`.
+    - Retains clean empty state with "Browse Visiting Cards" CTA when no orders exist.
+  - **Master End-to-End Test Suite (`scripts/test-sprint3-final.mjs`):**
+    - 57/57 assertions passed:
+      1. Signup & bcrypt cost 12 database hash verification with HttpOnly session cookie.
+      2. Catalog metadata & tiered calculation for 1,000 units.
+      3. MinIO artwork upload and UUID verification.
+      4. Cart addition, Redis key sliding TTL, quantity patch to 2,000 units, and tier recalculation.
+      5. Delivery quote computation with freight rules and 18% GST.
+      6. Sequential order creation (`PXP-2026-XXXX`) with `PENDING_PAYMENT` persistence.
+      7. Simulated payment approval, state transition to `PRODUCTION_QUEUED`, and Redis cart flush.
+      8. Mailhog invoice email capture and recipient verification.
+      9. Authenticated customer dashboard query via `GET /api/v1/orders/my-orders`.
+      10. Zero client credentials audit in `localStorage` and verification of all frontend application routes.
+  - **Spreadsheet Tracker (`sheets/PixelToPieces_Sprint3.xlsx`):**
+    - Updated all 5 rows (Steps 1-5) to `Status = Done` and `Verified? = Yes`.

@@ -30,7 +30,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     res.json(products);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      res.status(400).json({ error: 'Invalid query parameters', details: error.errors });
+      res.status(400).json({ error: 'Invalid query parameters', details: (error as any).issues || (error as any).errors });
       return;
     }
     res.status(500).json({ error: 'Internal server error' });
@@ -140,7 +140,7 @@ router.post('/:slug/calculate', async (req: Request, res: Response): Promise<voi
 
   } catch (error) {
     if (error instanceof z.ZodError) {
-      res.status(400).json({ error: 'Invalid request body', details: error.errors });
+      res.status(400).json({ error: 'Invalid request body', details: (error as any).issues || (error as any).errors });
       return;
     }
     res.status(500).json({ error: 'Internal server error' });

@@ -29,7 +29,6 @@ const ALLOWED_MIME_TYPES = [
 function detectMimeTypeFromMagicBytes(buffer: Buffer): string | null {
   if (!buffer || buffer.length < 4) return null;
 
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
   if (
     buffer.length >= 8 &&
     buffer[0] === 0x89 &&
@@ -44,17 +43,14 @@ function detectMimeTypeFromMagicBytes(buffer: Buffer): string | null {
     return 'image/png';
   }
 
-  // JPEG: FF D8 FF
   if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     return 'image/jpeg';
   }
 
-  // PDF: %PDF (25 50 44 46)
   if (buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46) {
     return 'application/pdf';
   }
 
-  // TIFF: II* (49 49 2A 00) or MM* (4D 4D 00 2A)
   if (
     (buffer[0] === 0x49 && buffer[1] === 0x49 && buffer[2] === 0x2a && buffer[3] === 0x00) ||
     (buffer[0] === 0x4d && buffer[1] === 0x4d && buffer[2] === 0x00 && buffer[3] === 0x2a)
@@ -84,7 +80,6 @@ const upload = multer({
       'application/download'
     ].includes(rawMime);
 
-    // Accept if MIME is known allowed, OR if client sent generic octet-stream with valid extension, OR valid extension
     if (isAllowedMime || (isGenericMime && isAllowedExt) || isAllowedExt) {
       cb(null, true);
     } else {
@@ -114,13 +109,11 @@ router.post('/', (req: Request, res: Response): void => {
       return;
     }
 
-    // Secondary verification: Verify buffer magic bytes
     const detectedMime = detectMimeTypeFromMagicBytes(req.file.buffer);
     const ext = path.extname(req.file.originalname).toLowerCase();
 
     console.log(`[Upload Buffer] originalname="${req.file.originalname}", clientMime="${req.file.mimetype}", detectedMime="${detectedMime}", size=${req.file.size}`);
 
-    // Reject if the actual buffer content is not a genuine image/pdf
     if (!detectedMime) {
       res.status(400).json({ error: 'Disallowed file type. File contents do not match allowed formats (jpg, png, pdf, tiff)' });
       return;
@@ -150,6 +143,22 @@ router.post('/', (req: Request, res: Response): void => {
       res.status(500).json({ error: 'Failed to upload file to storage' });
     }
   });
+});
+
+// GET /api/v1/uploads/:fileId - Serve artwork file stream for previews and downloads
+router.get('/:fileId', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { fileId } = req.params;
+    const bucketName = process.env.MINIO_BUCKET || 'pixeltopieces';
+    const { stream, contentType, size } = await storageAdapter.getFileStream(bucketName, fileId);
+    
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Length', size);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    stream.pipe(res);
+  } catch (err: any) {
+    res.status(404).json({ error: 'File not found' });
+  }
 });
 
 export default router;

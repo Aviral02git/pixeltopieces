@@ -2,35 +2,41 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { PrismaClient, OrderStatus } from '@prisma/client';
-import { getCartKey, loadCart, clearCartKey } from './cart';
-import { MailhogEmailAdapter } from '../infrastructure/adapters/MailhogEmailAdapter';
+import { loadCart, clearCartKey } from './cart';
 import { requireAuth } from '../middleware/requireAuth';
+import { PreflightService } from '../services/PreflightService';
+import { MinioStorageAdapter } from '../infrastructure/adapters/MinioStorageAdapter';
+import { MailhogEmailAdapter } from '../infrastructure/adapters/MailhogEmailAdapter';
 
 const router = Router();
 const prisma = new PrismaClient();
+const preflightService = new PreflightService(new MinioStorageAdapter());
 const emailAdapter = new MailhogEmailAdapter();
 
+function getCartKey(req: Request): string {
+  const customerId = (req.session as any)?.customerId;
+  if (customerId) {
+    return `cart:${customerId}`;
+  }
+  return `cart:${req.sessionID}`;
+}
+
 const createOrderSchema = z.object({
-  customerName: z.string().trim().min(2, 'Full name is required (min 2 characters)'),
-  customerEmail: z.string().trim().email('Valid work email is required'),
-  customerPhone: z.string().trim().min(10, 'Valid 10-digit phone number is required'),
+  customerName: z.string().min(1, 'Name is required'),
+  customerEmail: z.string().email('Valid email is required'),
+  customerPhone: z.string().min(10, 'Valid 10-digit phone number is required'),
   shippingAddress: z.object({
-    street: z.string().trim().min(3, 'Street address is required'),
-    landmark: z.string().trim().optional(),
-    city: z.string().trim().min(1, 'City is required'),
-    state: z.string().trim().min(1, 'State is required'),
-    pincode: z.string().regex(/^[1-9][0-9]{5}$/, 'Invalid Indian PIN code (must be 6 digits)'),
-    gstin: z
-      .string()
-      .regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/i, 'Invalid GSTIN format')
-      .optional()
-      .or(z.literal(''))
-      .transform((val) => (val === '' ? undefined : val)),
+    street: z.string().min(1, 'Street address is required'),
+    landmark: z.string().optional(),
+    city: z.string().min(1, 'City is required'),
+    state: z.string().min(1, 'State is required'),
+    pincode: z.string().regex(/^\d{6}$/, 'Valid 6-digit PIN code is required'),
+    gstin: z.string().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, 'Invalid GSTIN format').optional().or(z.literal('')),
   }),
-  shippingMethod: z.enum(['standard', 'express']).default('standard'),
+  shippingMethod: z.enum(['standard', 'express']),
 });
 
-// 1. POST /api/v1/orders: Create order with PENDING_PAYMENT status
+// 1. POST /api/v1/orders: Create order from active cart
 router.post('/', async (req: Request, res: Response): Promise<void> => {
   try {
     const parseResult = createOrderSchema.safeParse(req.body);
@@ -69,6 +75,30 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
 
     const customerId = (req.session as any)?.customerId || null;
 
+    // Execute pre-flight artwork analysis for each item
+    const itemsWithReports = await Promise.all(
+      items.map(async (it) => {
+        let preflightReport = null;
+        if (it.artworkFileId) {
+          try {
+            preflightReport = await preflightService.inspectArtwork(it.artworkFileId);
+          } catch (e) {
+            console.error('[Preflight Inspection Error during Order Creation]', e);
+          }
+        }
+        return {
+          productId: it.productId,
+          productName: it.productName,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          totalPrice: it.total,
+          options: it.options,
+          artworkFileId: it.artworkFileId,
+          preflightReport: preflightReport ? (preflightReport as any) : undefined,
+        };
+      })
+    );
+
     // Database persistence via Prisma transaction
     const order = await prisma.order.create({
       data: {
@@ -85,15 +115,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
         shippingMethod,
         paymentMethod: 'SIMULATED_PAYMENT',
         items: {
-          create: items.map((it) => ({
-            productId: it.productId,
-            productName: it.productName,
-            quantity: it.quantity,
-            unitPrice: it.unitPrice,
-            totalPrice: it.total,
-            options: it.options,
-            artworkFileId: it.artworkFileId,
-          })),
+          create: itemsWithReports,
         },
         address: {
           create: {
@@ -105,10 +127,21 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
             gstin: shippingAddress.gstin || null,
           },
         },
+        statusHistory: {
+          create: {
+            fromStatus: 'NONE',
+            toStatus: OrderStatus.PENDING_PAYMENT,
+            operatorEmail: customerEmail,
+            notes: 'Commercial print order placed by customer',
+          },
+        },
       },
       include: {
         items: true,
         address: true,
+        statusHistory: {
+          orderBy: { createdAt: 'asc' },
+        },
       },
     });
 
@@ -120,27 +153,29 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       shippingFee: Number(order.shippingFee),
       taxAmount: Number(order.taxAmount),
       grandTotal: Number(order.grandTotal),
-      customerEmail: order.customerEmail,
-      customerName: order.customerName,
-      createdAt: order.createdAt.toISOString(),
+      paymentMethod: order.paymentMethod,
+      itemsCount: order.items.length,
+      items: order.items,
+      statusHistory: order.statusHistory,
     });
   } catch (err: any) {
-    console.error('[POST /orders Error]', err);
+    console.error('[POST /api/v1/orders Error]', err);
     res.status(500).json({ error: 'Failed to create order' });
   }
 });
 
-const paymentActionSchema = z.object({
+// 2. POST /api/v1/orders/:orderId/simulate-payment: Execute test payment sandbox
+const simulatePaymentSchema = z.object({
   action: z.enum(['approve', 'decline']),
 });
 
-// 2. POST /api/v1/orders/:orderId/simulate-payment: Process simulated payment & dispatch email
 router.post('/:orderId/simulate-payment', async (req: Request, res: Response): Promise<void> => {
   try {
     const { orderId } = req.params;
-    const parseResult = paymentActionSchema.safeParse(req.body);
+    const parseResult = simulatePaymentSchema.safeParse(req.body);
+
     if (!parseResult.success) {
-      res.status(400).json({ error: 'Validation error: action must be "approve" or "decline"' });
+      res.status(400).json({ error: 'Invalid action. Must be "approve" or "decline"' });
       return;
     }
 
@@ -166,10 +201,21 @@ router.post('/:orderId/simulate-payment', async (req: Request, res: Response): P
 
     // Handle Payment Decline
     if (action === 'decline') {
-      const updatedOrder = await prisma.order.update({
-        where: { id: orderId },
-        data: { status: OrderStatus.CANCELLED },
-      });
+      const [updatedOrder] = await prisma.$transaction([
+        prisma.order.update({
+          where: { id: orderId },
+          data: { status: OrderStatus.CANCELLED },
+        }),
+        prisma.orderStatusHistory.create({
+          data: {
+            orderId,
+            fromStatus: order.status,
+            toStatus: OrderStatus.CANCELLED,
+            operatorEmail: 'system@pixeltopieces.local',
+            notes: 'Simulated payment declined by card network or bank issuer',
+          },
+        }),
+      ]);
 
       res.status(400).json({
         error: 'Simulated payment declined by card network or issuer',
@@ -183,19 +229,33 @@ router.post('/:orderId/simulate-payment', async (req: Request, res: Response): P
     // Handle Payment Approval
     const paymentId = `PAY_SIM_${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
 
-    // Update order status to PRODUCTION_QUEUED
-    const updatedOrder = await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        status: OrderStatus.PRODUCTION_QUEUED,
-        paymentId,
-        updatedAt: new Date(),
-      },
-      include: {
-        items: true,
-        address: true,
-      },
-    });
+    // Update order status to PRODUCTION_QUEUED and create audit history atomically
+    const [updatedOrder, historyItem] = await prisma.$transaction([
+      prisma.order.update({
+        where: { id: orderId },
+        data: {
+          status: OrderStatus.PRODUCTION_QUEUED,
+          paymentId,
+          updatedAt: new Date(),
+        },
+        include: {
+          items: true,
+          address: true,
+          statusHistory: {
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+      }),
+      prisma.orderStatusHistory.create({
+        data: {
+          orderId,
+          fromStatus: order.status,
+          toStatus: OrderStatus.PRODUCTION_QUEUED,
+          operatorEmail: 'system@pixeltopieces.local',
+          notes: 'Online simulated payment approved - Job queued for gang-run production',
+        },
+      }),
+    ]);
 
     // Clear active cart from Redis
     const cartKey = getCartKey(req);
@@ -219,32 +279,31 @@ router.post('/:orderId/simulate-payment', async (req: Request, res: Response): P
       `Official Order Confirmation & Invoice`,
       `======================================================`,
       `Order Number:       ${updatedOrder.orderNumber}`,
-      `Transaction Ref:   ${paymentId}`,
-      `Order Status:       PRODUCTION QUEUED`,
-      `Client Name:        ${updatedOrder.customerName}`,
-      `Contact Email:      ${updatedOrder.customerEmail}`,
-      `Contact Phone:      ${updatedOrder.customerPhone}`,
+      `Payment Reference:  ${updatedOrder.paymentId}`,
+      `Date:               ${updatedOrder.createdAt.toISOString()}`,
+      `Customer:           ${updatedOrder.customerName} (${updatedOrder.customerEmail})`,
+      `Phone:              ${updatedOrder.customerPhone}`,
       ``,
-      `DISPATCH & DELIVERY ADDRESS:`,
-      addressText,
-      `Shipping Method:    ${updatedOrder.shippingMethod === 'express' ? 'Express Press Priority (1-2 Days)' : 'Standard Commercial Freight (3-5 Days)'}`,
+      `DELIVERY DESTINATION:`,
+      `${addressText}`,
+      `Shipping Method:    ${updatedOrder.shippingMethod.toUpperCase()}`,
       ``,
-      `QUEUED PRODUCTION BATCHES:`,
-      itemsTable,
+      `PRINT SPECIFICATIONS & RUN BREAKDOWN:`,
+      `${itemsTable}`,
       ``,
-      `FINANCIAL BREAKDOWN (INR):`,
-      `------------------------------------------------------`,
-      `Production Subtotal: ₹${Number(updatedOrder.subtotal).toFixed(2)}`,
-      `Freight & Shipping:  ₹${Number(updatedOrder.shippingFee).toFixed(2)}`,
-      `GST (18% Tax):       ₹${Number(updatedOrder.taxAmount).toFixed(2)}`,
-      `GRAND TOTAL:         ₹${Number(updatedOrder.grandTotal).toFixed(2)}`,
-      `Payment Status:      PAID IN FULL (Simulated Gateway)`,
+      `COMMERCIAL INVOICE TOTALS:`,
+      `Subtotal:           ₹${Number(updatedOrder.subtotal).toFixed(2)}`,
+      `Shipping Freight:   ₹${Number(updatedOrder.shippingFee).toFixed(2)}`,
+      `GST (18%):          ₹${Number(updatedOrder.taxAmount).toFixed(2)}`,
+      `Grand Total:        ₹${Number(updatedOrder.grandTotal).toFixed(2)}`,
+      ``,
+      `PRODUCTION STATUS:   ${updatedOrder.status}`,
+      `Next Stage:          Automated Pre-Flight & CTP Plate Gang-Run Scheduling`,
+      `Facility:            Bangalore Commercial Press Hub`,
       `======================================================`,
-      `Press Schedule: Heidelberg Speedmaster offset plates are scheduled for imaging.`,
-      `Tracking and dispatch notification will follow upon automated inspection.`,
+      `Thank you for printing with PixelToPieces In-House Heidelberg Facility.`,
     ].join('\n');
 
-    // Send to both customer and internal team
     try {
       await emailAdapter.sendEmail(
         updatedOrder.customerEmail,
@@ -252,23 +311,21 @@ router.post('/:orderId/simulate-payment', async (req: Request, res: Response): P
         emailBody,
         'orders@pixeltopieces.local'
       );
-      await emailAdapter.sendEmail(
-        'teampixeltopieces@gmail.com',
-        `[New Paid Order] ${updatedOrder.orderNumber} - ₹${Number(updatedOrder.grandTotal).toFixed(2)}`,
-        emailBody,
-        'orders@pixeltopieces.local'
-      );
     } catch (emailErr) {
-      console.error('[Mailhog Error] Failed to dispatch order confirmation email:', emailErr);
+      console.error('[Mailhog Invoice Send Error]', emailErr);
     }
 
     res.status(200).json({
-      message: 'Payment approved and order queued for production',
+      success: true,
       orderId: updatedOrder.id,
       orderNumber: updatedOrder.orderNumber,
-      paymentId,
       status: updatedOrder.status,
+      paymentId: updatedOrder.paymentId,
+      subtotal: Number(updatedOrder.subtotal),
+      shippingFee: Number(updatedOrder.shippingFee),
+      taxAmount: Number(updatedOrder.taxAmount),
       grandTotal: Number(updatedOrder.grandTotal),
+      historyItem,
     });
   } catch (err: any) {
     console.error('[POST /orders/:orderId/simulate-payment Error]', err);
@@ -290,6 +347,9 @@ router.get('/my-orders', requireAuth, async (req: Request, res: Response): Promi
       include: {
         items: true,
         address: true,
+        statusHistory: {
+          orderBy: { createdAt: 'asc' },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -310,6 +370,9 @@ router.get('/my-orders', requireAuth, async (req: Request, res: Response): Promi
         shippingMethod: order.shippingMethod,
         paymentMethod: order.paymentMethod,
         paymentId: order.paymentId,
+        carrier: order.carrier || null,
+        trackingNumber: order.trackingNumber || null,
+        shippedAt: order.shippedAt ? order.shippedAt.toISOString() : null,
         createdAt: order.createdAt.toISOString(),
         updatedAt: order.updatedAt.toISOString(),
         items: order.items.map((it) => ({
@@ -321,6 +384,7 @@ router.get('/my-orders', requireAuth, async (req: Request, res: Response): Promi
           totalPrice: Number(it.totalPrice),
           options: it.options,
           artworkFileId: it.artworkFileId,
+          preflightReport: it.preflightReport,
         })),
         address: order.address
           ? {
@@ -332,6 +396,7 @@ router.get('/my-orders', requireAuth, async (req: Request, res: Response): Promi
               gstin: order.address.gstin,
             }
           : null,
+        statusHistory: (order as any).statusHistory || [],
       })),
     });
   } catch (err: any) {
@@ -350,6 +415,9 @@ router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
       include: {
         items: true,
         address: true,
+        statusHistory: {
+          orderBy: { createdAt: 'asc' },
+        },
       },
     });
 
@@ -373,6 +441,9 @@ router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
       shippingMethod: order.shippingMethod,
       paymentMethod: order.paymentMethod,
       paymentId: order.paymentId,
+      carrier: order.carrier || null,
+      trackingNumber: order.trackingNumber || null,
+      shippedAt: order.shippedAt ? order.shippedAt.toISOString() : null,
       createdAt: order.createdAt.toISOString(),
       updatedAt: order.updatedAt.toISOString(),
       items: order.items.map((it) => ({
@@ -384,6 +455,7 @@ router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
         totalPrice: Number(it.totalPrice),
         options: it.options,
         artworkFileId: it.artworkFileId,
+        preflightReport: it.preflightReport,
       })),
       address: order.address
         ? {
@@ -395,6 +467,7 @@ router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
             gstin: order.address.gstin,
           }
         : null,
+      statusHistory: (order as any).statusHistory || [],
     });
   } catch (err: any) {
     console.error('[GET /orders/:orderId Error]', err);

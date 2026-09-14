@@ -9,11 +9,13 @@ import { MinioStorageAdapter } from './infrastructure/adapters/MinioStorageAdapt
 import productRoutes from './routes/products';
 import uploadRoutes from './routes/uploads';
 import adminProductRoutes from './routes/admin/products';
+import adminRoutes from './routes/admin';
 import authRoutes from './routes/auth';
 import contactRoutes from './routes/contact';
 import cartRoutes from './routes/cart';
 import checkoutRoutes from './routes/checkout';
 import orderRoutes from './routes/orders';
+import preflightRoutes from './routes/preflight';
 
 const app = express();
 
@@ -32,7 +34,12 @@ const port = secrets.getSecret('PORT') || 3000;
 
 // Configure Redis client for session store
 const redisUrl = process.env.REDIS_URL || 'redis://redis:6379';
-const sessionRedisClient = createClient({ url: redisUrl });
+const sessionRedisClient = createClient({
+  url: redisUrl,
+  socket: {
+    reconnectStrategy: (retries) => Math.min(retries * 50, 1000),
+  },
+});
 sessionRedisClient.connect().catch((err) => {
   console.error('Redis connection error for session store:', err);
 });
@@ -116,10 +123,12 @@ app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/products', productRoutes);
 app.use('/api/v1/uploads', uploadRoutes);
 app.use('/api/v1/admin/products', adminProductRoutes);
+app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/contact', contactRoutes);
 app.use('/api/v1/cart', cartRoutes);
 app.use('/api/v1/checkout', checkoutRoutes);
 app.use('/api/v1/orders', orderRoutes);
+app.use('/api/v1/preflight', preflightRoutes);
 
 app.listen(port as number, '0.0.0.0', () => {
   console.log(`Backend API running on port ${port}`);

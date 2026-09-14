@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
-import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { PrismaClient } from '@prisma/client';
 import { requireAuth } from '../middleware/requireAuth';
 import { mergeGuestCart } from './cart';
 
@@ -10,11 +10,12 @@ const prisma = new PrismaClient();
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function validatePassword(password: string): boolean {
-  if (typeof password !== 'string' || password.length < 8) return false;
-  const hasUpper = /[A-Z]/.test(password);
-  const hasLower = /[a-z]/.test(password);
-  const hasNumber = /[0-9]/.test(password);
-  return hasUpper && hasLower && hasNumber;
+  return (
+    password.length >= 8 &&
+    /[A-Z]/.test(password) &&
+    /[a-z]/.test(password) &&
+    /[0-9]/.test(password)
+  );
 }
 
 // POST /api/v1/auth/signup
@@ -22,6 +23,7 @@ router.post('/signup', async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password, name } = req.body;
 
+    // Validate fields
     if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
       res.status(400).json({ error: 'Invalid email address' });
       return;
@@ -90,6 +92,7 @@ router.post('/signup', async (req: Request, res: Response): Promise<void> => {
           id: customer.id,
           email: customer.email,
           name: customer.name,
+          role: customer.role || 'CUSTOMER',
           created_at: customer.created_at.toISOString(),
         });
       });
@@ -166,6 +169,7 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
           id: customer.id,
           email: customer.email,
           name: customer.name,
+          role: customer.role || 'CUSTOMER',
           created_at: customer.created_at.toISOString(),
         });
       });
@@ -183,6 +187,7 @@ router.get('/me', requireAuth, (req: Request, res: Response): void => {
     id: customer.id,
     email: customer.email,
     name: customer.name,
+    role: customer.role || 'CUSTOMER',
     created_at: customer.created_at.toISOString(),
   });
 });
@@ -205,12 +210,8 @@ router.post('/password-reset', (req: Request, res: Response): void => {
   res.status(501).json({ message: 'Password reset is not yet implemented' });
 });
 
-router.post('/verify-email', (req: Request, res: Response): void => {
-  res.status(501).json({ message: 'Email verification is not yet implemented' });
-});
-
-router.get('/oauth/:provider', (req: Request, res: Response): void => {
-  res.status(501).json({ message: 'Social login is not yet implemented' });
+router.post('/magic-link', (req: Request, res: Response): void => {
+  res.status(501).json({ message: 'Magic link authentication is not yet implemented' });
 });
 
 export default router;

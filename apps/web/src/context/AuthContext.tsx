@@ -4,12 +4,14 @@ export interface Customer {
   id: string;
   email: string;
   name: string | null;
+  role?: string;
   created_at: string;
 }
 
 interface AuthContextType {
   customer: Customer | null;
   loading: boolean;
+  isAdmin: boolean;
   checkAuth: () => Promise<Customer | null>;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
@@ -79,8 +81,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     checkAuth();
   }, []);
 
+  const isAdmin = customer?.role === 'ADMIN';
+
   return (
-    <AuthContext.Provider value={{ customer, loading, checkAuth, login, logout }}>
+    <AuthContext.Provider value={{ customer, loading, isAdmin, checkAuth, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

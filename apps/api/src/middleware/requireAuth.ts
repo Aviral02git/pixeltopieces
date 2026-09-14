@@ -7,6 +7,7 @@ export interface AuthenticatedCustomer {
   id: string;
   email: string;
   name: string | null;
+  role: string;
   created_at: Date;
 }
 
@@ -33,6 +34,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         id: true,
         email: true,
         name: true,
+        role: true,
         created_at: true,
       },
     });

@@ -14,10 +14,26 @@ const CART_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 // Initialize dedicated Redis client for cart operations
 const redisUrl = process.env.REDIS_URL || 'redis://redis:6379';
-export const redisClient = createClient({ url: redisUrl });
+export const redisClient = createClient({
+  url: redisUrl,
+  socket: {
+    reconnectStrategy: (retries) => Math.min(retries * 50, 1000),
+  },
+});
 redisClient.connect().catch((err) => {
   console.error('[Cart Redis] Connection error:', err);
 });
+
+export async function ensureRedisConnected(): Promise<boolean> {
+  if (redisClient.isOpen) return true;
+  try {
+    await redisClient.connect();
+    return true;
+  } catch (err) {
+    console.error('[Cart Redis] Connection retry failed:', err);
+    return false;
+  }
+}
 
 export interface CartItem {
   id: string;
@@ -51,9 +67,11 @@ export function getCartKey(req: Request): string {
 }
 
 export async function loadCart(cartKey: string): Promise<CartItem[]> {
-  const raw = await redisClient.get(cartKey);
-  if (!raw) return [];
+  await ensureRedisConnected();
+  if (!redisClient.isOpen) return [];
   try {
+    const raw = await redisClient.get(cartKey);
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -66,7 +84,10 @@ export async function saveCart(cartKey: string, items: CartItem[]): Promise<Cart
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
   const updatedAt = new Date().toISOString();
 
-  await redisClient.set(cartKey, JSON.stringify(items), { EX: CART_TTL_SECONDS });
+  await ensureRedisConnected();
+  if (redisClient.isOpen) {
+    await redisClient.set(cartKey, JSON.stringify(items), { EX: CART_TTL_SECONDS });
+  }
 
   return {
     items,
@@ -77,7 +98,10 @@ export async function saveCart(cartKey: string, items: CartItem[]): Promise<Cart
 }
 
 export async function clearCartKey(cartKey: string): Promise<void> {
-  await redisClient.del(cartKey);
+  await ensureRedisConnected();
+  if (redisClient.isOpen) {
+    await redisClient.del(cartKey);
+  }
 }
 
 export function calculateCartTotals(items: CartItem[]): CartData {

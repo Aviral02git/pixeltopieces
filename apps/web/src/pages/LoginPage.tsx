@@ -1,16 +1,20 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Lock, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Lock, ArrowRight, AlertCircle, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login, customer } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const unauthorizedNotice = (location.state as any)?.message;
+  const redirectTarget = (location.state as any)?.from;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,7 +25,11 @@ export default function LoginPage() {
     setLoading(false);
 
     if (res.success) {
-      navigate('/');
+      if (redirectTarget) {
+        navigate(redirectTarget);
+      } else {
+        navigate('/');
+      }
     } else {
       setError(res.error || 'Failed to sign in');
     }
@@ -36,9 +44,22 @@ export default function LoginPage() {
           </div>
           <h1 className="text-xl font-bold text-gray-900 mb-2">Already Signed In</h1>
           <p className="text-xs text-gray-500 mb-6">
-            You are currently logged in as <span className="font-semibold text-gray-800">{customer.email}</span>.
+            You are currently logged in as <span className="font-semibold text-gray-800">{customer.email}</span>
+            {customer.role === 'ADMIN' && (
+              <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 uppercase tracking-wide">
+                Admin Operator
+              </span>
+            )}.
           </p>
           <div className="flex flex-col gap-2">
+            {customer.role === 'ADMIN' && (
+              <Link
+                to="/admin/production"
+                className="w-full bg-purple-700 hover:bg-purple-800 text-white py-2.5 rounded-lg text-xs font-bold transition-colors shadow-xs"
+              >
+                Go to Heidelberg Production Queue
+              </Link>
+            )}
             <Link
               to="/account"
               className="w-full bg-[#173424] hover:bg-[#122b1d] text-white py-2.5 rounded-lg text-xs font-bold transition-colors"
@@ -61,11 +82,18 @@ export default function LoginPage() {
           <Lock className="w-6 h-6" />
         </div>
         <h1 className="text-2xl font-extrabold text-gray-900 text-center mb-2 tracking-tight">
-          Customer Sign In
+          Sign In
         </h1>
         <p className="text-xs text-gray-500 text-center mb-6">
-          Access your commercial print orders, specifications, and account profile.
+          Access your commercial print orders, specifications, and operator console.
         </p>
+
+        {unauthorizedNotice && (
+          <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center gap-2.5 text-xs text-amber-800">
+            <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600" />
+            <span>{unauthorizedNotice}</span>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-lg flex items-center gap-2 text-xs text-rose-700">
@@ -100,7 +128,7 @@ export default function LoginPage() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;"
+              placeholder="••••••••"
               className="w-full px-3.5 py-2.5 text-xs bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-700/20 focus:border-emerald-700 transition-colors"
             />
           </div>

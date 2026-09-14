@@ -1,0 +1,479 @@
+import { Router, Request, Response } from 'express';
+import bcrypt from 'bcryptjs';
+import { PrismaClient, OrderStatus } from '@prisma/client';
+import { adminAuth } from '../middleware/adminAuth';
+import { OrderStateMachine } from '../services/OrderStateMachine';
+import { MailhogEmailAdapter } from '../infrastructure/adapters/MailhogEmailAdapter';
+
+const router = Router();
+const prisma = new PrismaClient();
+const emailAdapter = new MailhogEmailAdapter();
+
+// Ensure admin user exists in database on startup or on demand
+export async function ensureAdminUser(): Promise<void> {
+  const adminEmail = 'admin@pixeltopieces.local';
+  try {
+    const existing = await prisma.customer.findUnique({
+      where: { email: adminEmail },
+    });
+
+    const passwordHash = await bcrypt.hash('AdminPassword2026!', 12);
+
+    if (!existing) {
+      await prisma.customer.create({
+        data: {
+          email: adminEmail,
+          password_hash: passwordHash,
+          name: 'Heidelberg Lead Operator',
+          role: 'ADMIN',
+        },
+      });
+      console.log('[Admin Service] Created default admin user admin@pixeltopieces.local');
+    } else if (existing.role !== 'ADMIN') {
+      await prisma.customer.update({
+        where: { email: adminEmail },
+        data: {
+          role: 'ADMIN',
+          password_hash: passwordHash,
+        },
+      });
+      console.log('[Admin Service] Promoted admin@pixeltopieces.local to ADMIN role');
+    }
+  } catch (err) {
+    console.error('[Admin Service] Error ensuring admin user:', err);
+  }
+}
+
+// Auto-seed admin user
+ensureAdminUser().catch((e) => console.error('Admin auto-seed error:', e));
+
+// Public/seed endpoint to guarantee admin exists for automated test runs
+router.post('/ensure-admin', async (_req: Request, res: Response): Promise<void> => {
+  await ensureAdminUser();
+  res.status(200).json({ success: true, message: 'Admin user ensured' });
+});
+
+// All production queue routes below are strictly guarded by adminAuth
+router.use(adminAuth);
+
+// GET /api/v1/admin/production/queue
+// Query params:
+//   - shape: optional ('standard', 'rounded', 'square', 'all')
+//   - status: optional (single or comma-separated OrderStatus, defaults to active production states)
+router.get('/production/queue', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { shape, status } = req.query;
+
+    // Define active production states
+    const defaultStatuses: OrderStatus[] = [
+      OrderStatus.PRODUCTION_QUEUED,
+      OrderStatus.PLATE_MAKING,
+      OrderStatus.ON_PRESS,
+      OrderStatus.DIE_CUTTING,
+    ];
+
+    let targetStatuses: OrderStatus[] = defaultStatuses;
+
+    if (typeof status === 'string' && status.trim().length > 0) {
+      if (status.toUpperCase() === 'ALL') {
+        targetStatuses = Object.values(OrderStatus);
+      } else {
+        const parsed = status
+          .split(',')
+          .map((s) => s.trim().toUpperCase() as OrderStatus)
+          .filter((s) => Object.values(OrderStatus).includes(s));
+        if (parsed.length > 0) {
+          targetStatuses = parsed;
+        }
+      }
+    }
+
+    // Fetch orders FIFO (createdAt ascending)
+    const rawOrders = await prisma.order.findMany({
+      where: {
+        status: {
+          in: targetStatuses,
+        },
+      },
+      include: {
+        items: true,
+        address: true,
+        customer: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+        statusHistory: {
+          orderBy: {
+            createdAt: 'asc',
+          },
+        },
+      },
+      orderBy: {
+        createdAt: 'asc', // FIFO priority queue
+      },
+    });
+
+    // Filter by die-cut shape if requested
+    let filteredOrders = rawOrders;
+    if (typeof shape === 'string' && shape.trim().length > 0 && shape.toLowerCase() !== 'all') {
+      const normalizedShape = shape.trim().toLowerCase();
+      filteredOrders = rawOrders.filter((order) => {
+        return order.items.some((item) => {
+          const opts = item.options as Record<string, any> | null;
+          if (!opts) return false;
+          const s = String(opts.shape || opts.dieCut || opts.cut || '').toLowerCase();
+          return s === normalizedShape || s.includes(normalizedShape);
+        });
+      });
+    }
+
+    // Attach allowedNextStates for guided UI progression
+    const ordersWithAllowed = filteredOrders.map((order) => ({
+      ...order,
+      allowedNextStates: OrderStateMachine.getAllowedNextStates(order.status),
+    }));
+
+    // Compute live stats for the operator dashboard
+    const allActiveOrders = await prisma.order.findMany({
+      where: {
+        status: {
+          in: defaultStatuses,
+        },
+      },
+      include: {
+        items: true,
+      },
+    });
+
+    const statusCounts = {
+      PRODUCTION_QUEUED: 0,
+      PLATE_MAKING: 0,
+      ON_PRESS: 0,
+      DIE_CUTTING: 0,
+    };
+
+    const shapeCounts = {
+      standard: 0,
+      rounded: 0,
+      square: 0,
+    };
+
+    allActiveOrders.forEach((o) => {
+      if (statusCounts[o.status as keyof typeof statusCounts] !== undefined) {
+        statusCounts[o.status as keyof typeof statusCounts]++;
+      }
+      o.items.forEach((item) => {
+        const opts = item.options as Record<string, any> | null;
+        const s = String(opts?.shape || opts?.dieCut || '').toLowerCase();
+        if (s.includes('round')) {
+          shapeCounts.rounded++;
+        } else if (s.includes('square')) {
+          shapeCounts.square++;
+        } else {
+          shapeCounts.standard++;
+        }
+      });
+    });
+
+    res.status(200).json({
+      orders: ordersWithAllowed,
+      totalCount: ordersWithAllowed.length,
+      queueStats: {
+        totalActive: allActiveOrders.length,
+        byStatus: statusCounts,
+        byShape: shapeCounts,
+      },
+    });
+  } catch (error) {
+    console.error('[Admin Production Queue Error]', error);
+    res.status(500).json({ error: 'Failed to retrieve production queue' });
+  }
+});
+
+// Helper for status updates with state machine validation and audit logging
+async function handleStatusUpdate(req: Request, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+    const { status, notes } = req.body;
+
+    if (!status || !Object.values(OrderStatus).includes(status)) {
+      res.status(400).json({
+        error: `Invalid status. Must be one of: ${Object.values(OrderStatus).join(', ')}`,
+      });
+      return;
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id },
+      include: {
+        items: true,
+        address: true,
+      },
+    });
+
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+
+    // Validate allowable transition sequences via OrderStateMachine
+    const validation = OrderStateMachine.validateTransition(order.status, status);
+    if (!validation.valid) {
+      res.status(400).json({
+        error: validation.error,
+        allowed: validation.allowedNextStates,
+        currentStatus: order.status,
+        targetStatus: status,
+      });
+      return;
+    }
+
+    // Determine operator identifier from session or request header
+    const operatorEmail = req.customer?.email || 'admin@pixeltopieces.local';
+
+    // Execute state update and audit history creation in a single transaction
+    const [updatedOrder, historyItem] = await prisma.$transaction([
+      prisma.order.update({
+        where: { id },
+        data: { status },
+        include: {
+          items: true,
+          address: true,
+          statusHistory: {
+            orderBy: {
+              createdAt: 'asc',
+            },
+          },
+        },
+      }),
+      prisma.orderStatusHistory.create({
+        data: {
+          orderId: id,
+          fromStatus: order.status,
+          toStatus: status,
+          operatorEmail,
+          notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
+        },
+      }),
+    ]);
+
+    res.status(200).json({
+      success: true,
+      order: updatedOrder,
+      historyItem,
+      allowedNextStates: OrderStateMachine.getAllowedNextStates(updatedOrder.status),
+    });
+  } catch (error: any) {
+    if (error.code === 'P2025') {
+      res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+    console.error('[Admin Update Status Error]', error);
+    res.status(500).json({ error: 'Failed to update order status' });
+  }
+}
+
+// Support both route paths: /production/orders/:id/status AND /orders/:id/status
+router.patch('/production/orders/:id/status', handleStatusUpdate);
+router.patch('/orders/:id/status', handleStatusUpdate);
+
+// GET /api/v1/admin/production/orders/:id/timeline (and /orders/:id/timeline)
+// Chronological operator audit history log for a specific order
+async function handleOrderTimeline(req: Request, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+
+    const order = await prisma.order.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        orderNumber: true,
+        status: true,
+        createdAt: true,
+      },
+    });
+
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+
+    const history = await prisma.orderStatusHistory.findMany({
+      where: { orderId: id },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    res.status(200).json({
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      currentStatus: order.status,
+      createdAt: order.createdAt,
+      timeline: history,
+    });
+  } catch (error) {
+    console.error('[Admin Order Timeline Error]', error);
+    res.status(500).json({ error: 'Failed to retrieve order timeline' });
+  }
+}
+
+router.get('/production/orders/:id/timeline', handleOrderTimeline);
+router.get('/orders/:id/timeline', handleOrderTimeline);
+
+// --------------------------------------------------------------------------
+// POST /api/v1/admin/production/orders/:id/ship (and /orders/:id/ship)
+// Fulfillment & carrier dispatch endpoint: records carrier, tracking ID,
+// transitions status to SHIPPED, logs audit timeline, and dispatches email.
+// --------------------------------------------------------------------------
+async function handleOrderShip(req: Request, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+    const { carrier, trackingNumber, notes } = req.body;
+
+    if (!carrier || typeof carrier !== 'string' || !carrier.trim()) {
+      res.status(400).json({ error: 'Carrier name is required and cannot be empty' });
+      return;
+    }
+
+    if (!trackingNumber || typeof trackingNumber !== 'string' || !trackingNumber.trim()) {
+      res.status(400).json({ error: 'Tracking number is required and cannot be empty' });
+      return;
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id },
+      include: {
+        items: true,
+        address: true,
+      },
+    });
+
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+
+    if (order.status !== OrderStatus.READY_TO_SHIP) {
+      res.status(400).json({
+        error: `Cannot ship order in '${order.status}' status. Order must strictly be in '${OrderStatus.READY_TO_SHIP}' to be dispatched.`,
+        currentStatus: order.status,
+        requiredStatus: OrderStatus.READY_TO_SHIP,
+      });
+      return;
+    }
+
+    const trimmedCarrier = carrier.trim();
+    const trimmedTracking = trackingNumber.trim();
+    const operatorEmail = req.customer?.email || 'admin@pixeltopieces.local';
+    const dispatchTimestamp = new Date();
+
+    const auditNotes = notes && typeof notes === 'string' && notes.trim()
+      ? `${notes.trim()} (Carrier: ${trimmedCarrier}, Tracking: ${trimmedTracking})`
+      : `Dispatched via ${trimmedCarrier} (Tracking: ${trimmedTracking})`;
+
+    // Atomically update order status to SHIPPED, store fulfillment fields, and create status history
+    const [updatedOrder, historyItem] = await prisma.$transaction([
+      prisma.order.update({
+        where: { id },
+        data: {
+          status: OrderStatus.SHIPPED,
+          carrier: trimmedCarrier,
+          trackingNumber: trimmedTracking,
+          shippedAt: dispatchTimestamp,
+        },
+        include: {
+          items: true,
+          address: true,
+          statusHistory: {
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+      }),
+      prisma.orderStatusHistory.create({
+        data: {
+          orderId: id,
+          fromStatus: OrderStatus.READY_TO_SHIP,
+          toStatus: OrderStatus.SHIPPED,
+          operatorEmail,
+          notes: auditNotes,
+          createdAt: dispatchTimestamp,
+        },
+      }),
+    ]);
+
+    // Construct and dispatch dispatch email via Mailhog
+    const itemsTable = updatedOrder.items
+      .map(
+        (it) =>
+          `- ${it.productName} (${it.quantity.toLocaleString()} units) @ ₹${Number(it.unitPrice).toFixed(2)}/card: ₹${Number(it.totalPrice).toFixed(2)}`
+      )
+      .join('\n');
+
+    const addressText = updatedOrder.address
+      ? `${updatedOrder.address.street}${updatedOrder.address.landmark ? ', ' + updatedOrder.address.landmark : ''}, ${updatedOrder.address.city}, ${updatedOrder.address.state} - ${updatedOrder.address.pincode}`
+      : 'Customer Delivery Address on File';
+
+    const dispatchSubject = `Dispatched: Your PixelToPieces Order ${updatedOrder.orderNumber} is on the way!`;
+    const dispatchBody = [
+      `PIXELTOPIECES COMMERCIAL OFFSET PRINTING`,
+      `Official Consignment Dispatch & Carrier Tracking Notice`,
+      `======================================================`,
+      `Order Number:       ${updatedOrder.orderNumber}`,
+      `Carrier Partner:    ${trimmedCarrier}`,
+      `Tracking Number:    ${trimmedTracking}`,
+      `Dispatch Timestamp: ${dispatchTimestamp.toISOString()}`,
+      `Customer:           ${updatedOrder.customerName} (${updatedOrder.customerEmail})`,
+      `Phone:              ${updatedOrder.customerPhone}`,
+      ``,
+      `DELIVERY DESTINATION:`,
+      `${addressText}`,
+      `Shipping Method:    ${updatedOrder.shippingMethod.toUpperCase()}`,
+      ``,
+      `PRINT PACKAGES ENCLOSED:`,
+      `${itemsTable}`,
+      ``,
+      `LOGISTICS & CONSIGNMENT TRACKING:`,
+      `Your commercial offset print job has completed all automated pre-flight, CTP plate exposure, press run, and precision die-cutting stages. It has now been packaged and handed over to ${trimmedCarrier}.`,
+      `Please use tracking number ${trimmedTracking} on the ${trimmedCarrier} portal to monitor real-time road freight/air cargo movements.`,
+      ``,
+      `Facility Origin:    Bangalore Commercial Press Hub`,
+      `======================================================`,
+      `Thank you for choosing PixelToPieces In-House Heidelberg Facility.`,
+    ].join('\n');
+
+    try {
+      // Send to customer
+      await emailAdapter.sendEmail(
+        updatedOrder.customerEmail,
+        dispatchSubject,
+        dispatchBody,
+        'dispatch@pixeltopieces.local'
+      );
+      // Also notify internal press dispatch team
+      await emailAdapter.sendEmail(
+        'teampixeltopieces@gmail.com',
+        `[PRESS NOTIFICATION] ${dispatchSubject}`,
+        dispatchBody,
+        'dispatch@pixeltopieces.local'
+      );
+    } catch (emailErr) {
+      console.error('[Mailhog Dispatch Email Send Error]', emailErr);
+    }
+
+    res.status(200).json({
+      message: 'Order dispatched successfully',
+      order: updatedOrder,
+      historyItem,
+    });
+  } catch (error) {
+    console.error('[Admin Order Ship Error]', error);
+    res.status(500).json({ error: 'Failed to dispatch order' });
+  }
+}
+
+router.post('/production/orders/:id/ship', handleOrderShip);
+router.post('/orders/:id/ship', handleOrderShip);
+
+export default router;

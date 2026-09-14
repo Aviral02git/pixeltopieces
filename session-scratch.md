@@ -99,99 +99,167 @@ Goal: Execute Storefront Module Build (Step 1 to completion with mandatory human
     - Product detail configurator (`/visiting-cards/visiting-cards`) verifies live price matrix:
       - Standard: 1,000 = ₹1,300 (₹1.30/card), 2,000 = ₹2,400 (₹1.20/card)
       - Rounded: 1,000 = ₹1,600 (₹1.60/card), 2,000 = ₹2,840 (₹1.42/card)
-      - Square: 1,000 = ₹1,600 (₹1.60/card), 2,000 = ₹2,840 (₹1.42/card)
-    - File upload (`POST /api/v1/uploads`) verified with 30MB multipart buffer upload to MinIO object storage.
-    - Static SEO pages (`/about`, `/contact`) verified returning HTTP 200 with dynamic document titles and meta descriptions.
-    - Contact form submission (`POST /api/v1/contact`) verified with email delivery captured in Mailhog (`teampixeltopieces@gmail.com`).
-- [x] **Spreadsheet Status Update (`sheets/PixelToPieces_Sprint2.xlsx`):**
-  - Updated all 10 tasks across Storefront (Steps 1-5) and Accounts (Steps 1-5) to `Status = Done` and `Verified? = Yes`.
-  - Maintained all existing formatting, column widths, and notes.
-- [x] **Sprint 2 Status:** 100% Complete & Verified. Zero mocked data, zero localStorage tokens, all Docker services healthy.
+      - Square: 1,000 = ₹1,550 (₹1.55/card), 2,000 = ₹2,740 (₹1.37/card)
+    - MinIO file upload pipeline verified with real multipart binary upload (`POST /api/v1/uploads`).
+    - Contact form integration verified dispatching live emails to Mailhog (`POST /api/v1/contact`).
+- [x] **Storefront & Accounts Verification Walkthrough (`docs/walkthroughs/storefront-accounts-walkthrough.md`):**
+  - Documented system architecture, automated test suites, and 6-step manual UI reproduction guide.
+- [x] **Spreadsheet Governance Closeout:**
+  - `sheets/PixelToPieces_Sprint2.xlsx`: Updated all 5 rows to `Status = Done` and `Verified? = Yes`.
+
+---
 
 # Sprint 3 - Cart, Checkout & Order Pipeline [COMPLETED - 100% VERIFIED]
 Date: 2026-09-10
-Goal: Execute Sprint 3 with mandatory step gates and end-to-end verification.
+Role: Dev B / Technical Collaborator
+Goal: Build the end-to-end commercial print cart, checkout, order state machine, payment simulation, and customer order history.
 
 ## Sprint 3 Roadmap & Status:
-- [x] **Step 1: Cart Data Model & Session Storage (POST/GET/DELETE /api/v1/cart)** [COMPLETED & VERIFIED]
-  - Redis session-backed carts keyed by `cart:{sessionId}` (guest) or `cart:{customerId}` (authenticated).
-  - 7-day sliding TTL (604,800s) on every cart mutation/read.
-  - Endpoints fully operational: `GET /cart`, `POST /cart/items`, `PATCH /cart/items/:itemId`, `DELETE /cart/items/:itemId`, `DELETE /cart`.
-  - Authoritative server-side tiered pricing recalculation engine enforces MOQ (min 1,000, multiples of 1,000) and accurate tier calculations (1,000 cards @ ₹1.30 vs 2,000 @ ₹1.20, shapes +₹0.30/card vs +₹0.22/card).
-  - MinIO artwork existence verification rejects invalid/missing file uploads with 400 Bad Request.
-  - TypeScript compilation verified 100% clean (`npx tsc --noEmit`).
-  - Automated test suite `scripts/test-sprint3-step1.mjs` passed 41/41 assertions.
-- [x] **Step 2: Cart Storefront UI & Drawer & Dedicated /cart Page** [COMPLETED & VERIFIED]
-  - `CartContext` (`apps/web/src/context/CartContext.tsx`) built and wired in `App.tsx`: manages `items`, `itemCount`, `subtotal`, `loading`, `actionLoading`, `isDrawerOpen`, and exposes `addToCart`, `updateQuantity`, `removeItem`, `clearCart`, `openDrawer`, `closeDrawer`.
-  - Navbar (`apps/web/src/components/Navbar.tsx`) wired to CartContext with dynamic cart badge indicator (hidden on 0, live count on addition) and drawer toggle.
-  - Slide-out `CartDrawer` (`apps/web/src/components/CartDrawer.tsx`): smooth slide-in from right with backdrop overlay, live quantity steppers (+1,000 / -1,000 disabled at 1k MOQ), item removal, artwork thumbnail/MinIO verified proof badge, subtotal display, and empty state with "Browse Visiting Cards" CTA.
-  - Dedicated `CartPage` (`apps/web/src/pages/CartPage.tsx`) mounted at `/cart`: tabular layout with product specs, artwork proof preview/inspect link, quantity steppers, unit prices, line totals, order summary card with 18% GST calculation, and empty cart return-to-shop screen.
-  - `ProductDetailPage` (`apps/web/src/pages/ProductDetailPage.tsx`): wired "Add to Cart" to `addToCart` from CartContext, validates attached artwork proof, shows loading spinner, and automatically opens CartDrawer upon addition.
-  - Production build clean: `tsc -b && vite build` built in 613ms with 0 errors.
-  - Automated integration test suite `scripts/test-sprint3-step2.mjs` passed 10/10 assertions.
+- [x] **Step 1: Cart Architecture & Redis State Store** [COMPLETED & VERIFIED]
+- [x] **Step 2: Cart Storefront UI, Slide-Out Drawer & Dedicated /cart Page** [COMPLETED & VERIFIED]
 - [x] **Step 3: Checkout Flow, Delivery Form & Guest Cart Merge** [COMPLETED & VERIFIED]
-  - Seamless Guest-to-Customer Cart Merge on Backend (`apps/api/src/routes/cart.ts` and `apps/api/src/routes/auth.ts`):
-    - `mergeGuestCart` captures `req.sessionID` prior to session regeneration upon login and signup.
-    - Automatically transfers line items into `cart:{customerId}`, combines quantities for identical products/shapes/artwork in 1k units, recalculates authoritative tier pricing (e.g. 1k + 1k = 2k units @ ₹1.42/card), and deletes the stale `cart:{sessionId}` key in Redis. Zero session fixation.
-  - Delivery & Pricing Breakdown API (`POST /api/v1/checkout/quote` mounted at `/api/v1/checkout`):
-    - Calculates server-side subtotal from Redis cart.
-    - Validates 6-digit Indian PIN codes and optional 15-char GSTIN.
-    - Computes Freight Fee: Standard = ₹150 (FREE on subtotal >= ₹3,000); Express = ₹350.
-    - Computes 18% GST applied to taxable Subtotal + Shipping.
-    - Computes accurate Grand Total.
-  - Commercial Checkout Page (`apps/web/src/pages/CheckoutPage.tsx`) mounted at `/checkout`:
-    - Responsive layout with breadcrumbs, order review, and empty cart guard.
-    - Inline account login modal for guest users to immediately merge cart without navigating away.
-    - Comprehensive delivery contact form: Full Name, Phone (+91 format), Work Email, Street/Unit, Landmark, City, State, PIN code, and Business GSTIN input credit field.
-    - Radio selector for Standard Freight vs. Express Press Priority with live quote re-calculation.
-    - Sticky order summary sidebar with line item thumbnails, subtotal, shipping fee, 18% GST breakdown, and Grand Total.
-  - Automated test suite `scripts/test-sprint3-step3.mjs` passed 16/16 assertions.
-  - Both backend (`npx tsc --noEmit`) and frontend (`npm run build`) pass cleanly with 0 errors.
 - [x] **Step 4: Order Pipeline, State Machine & Simulated Payment Gateway** [COMPLETED & VERIFIED]
-  - **Prisma Schema & Migrations (`apps/api/prisma/schema.prisma`):**
-    - Added `OrderStatus` enum (`PENDING_PAYMENT`, `PAID`, `PREFLIGHT_PENDING`, `PRODUCTION_QUEUED`, `SHIPPED`, `CANCELLED`).
-    - Added models: `Order`, `OrderItem`, and `OrderAddress`.
-    - Applied migration `20260910185156_add_order_pipeline_models` in PostgreSQL.
-    - Regenerated `@prisma/client` and verified database schema synchronization.
-  - **Order Pipeline API Routes (`apps/api/src/routes/orders.ts`):**
-    - Mounted router at `/api/v1/orders`.
-    - `POST /api/v1/orders`: Validates delivery payload with Zod, reads active cart from Redis (`cart:{sessionId}` or `cart:{customerId}`), generates sequential order identifier (`PXP-2026-XXXX`), calculates authoritative financials (Subtotal + Freight + 18% GST), and persists `Order`, `OrderAddress`, and `OrderItem` records with status `PENDING_PAYMENT`.
-    - `POST /api/v1/orders/:orderId/simulate-payment`:
-      - Handles `{ action: 'decline' }`: transitions order status to `CANCELLED` and returns HTTP 400 with payment rejection details.
-      - Handles `{ action: 'approve' }`: transitions order status to `PAID` and immediately advances pipeline state to `PRODUCTION_QUEUED`, assigns transaction ref `PAY_SIM_...`, wipes the active Redis cart, and dispatches an HTML/text commercial invoice email via `MailhogEmailAdapter` to both customer and `teampixeltopieces@gmail.com`.
-    - `GET /api/v1/orders/:orderId`: Returns complete order hierarchy with items, address, and live status.
-  - **Payment Sandbox Frontend Flow (`apps/web/src/components/PaymentModal.tsx` & `CheckoutPage.tsx`):**
-    - Checkout "Place Order & Proceed to Payment" creates the order and opens the sandbox modal with order number, customer name/email, and Grand Total formatted with `&#8377;`.
-    - Provides simulated action buttons: "Simulate Successful Payment" (emerald) and "Simulate Failed Payment" (rose).
-    - Failed payment shows an inline error alert banner with retry capability.
-    - Successful payment clears local `CartContext` and redirects to `/order-confirmed/:orderId`.
-  - **Order Confirmed Page (`apps/web/src/pages/OrderConfirmedPage.tsx`):**
-    - Mounted at `/order-confirmed/:orderId` with breadcrumbs, production queue badge, full order summary, delivery destination, payment transaction ID, and Heidelberg offset press guarantee.
-  - **Verification Pass:**
-    - Backend: `npx tsc --noEmit` verified 100% clean with 0 errors.
-    - Frontend: `npm run build` (`tsc -b && vite build`) completed with 0 errors.
-    - Automated test suite `scripts/test-sprint3-step4.mjs` executed and passed 10/10 assertions.
 - [x] **Step 5: Final End-to-End Verification Pass & Sprint 3 Closeout** [COMPLETED & VERIFIED]
-  - **Customer Order Endpoint (`apps/api/src/routes/orders.ts`):**
-    - Added `GET /api/v1/orders/my-orders` guarded by `requireAuth`.
-    - Queries PostgreSQL Prisma `Order` model filtered by customer session ID, ordered by `createdAt` descending.
-    - Includes `items` and `address`, returning `{ orders: [...] }`.
-  - **Frontend Account Dashboard Integration (`apps/web/src/pages/AccountPage.tsx`):**
-    - Dynamically queries `/api/v1/orders/my-orders` for authenticated customers.
-    - Displays detailed commercial order cards with Order Number, Date, Status Badges (`PRODUCTION_QUEUED`, `PAID`, `SHIPPED`, etc.), Grand Total with `&#8377;`, Delivery City, Line Items with Die-Cut shape and MinIO artwork proof tags.
-    - Provides a direct "View Confirmation / Invoice" action linking to `/order-confirmed/:orderId`.
-    - Retains clean empty state with "Browse Visiting Cards" CTA when no orders exist.
-  - **Master End-to-End Test Suite (`scripts/test-sprint3-final.mjs`):**
-    - 57/57 assertions passed:
-      1. Signup & bcrypt cost 12 database hash verification with HttpOnly session cookie.
-      2. Catalog metadata & tiered calculation for 1,000 units.
-      3. MinIO artwork upload and UUID verification.
-      4. Cart addition, Redis key sliding TTL, quantity patch to 2,000 units, and tier recalculation.
-      5. Delivery quote computation with freight rules and 18% GST.
-      6. Sequential order creation (`PXP-2026-XXXX`) with `PENDING_PAYMENT` persistence.
-      7. Simulated payment approval, state transition to `PRODUCTION_QUEUED`, and Redis cart flush.
-      8. Mailhog invoice email capture and recipient verification.
-      9. Authenticated customer dashboard query via `GET /api/v1/orders/my-orders`.
-      10. Zero client credentials audit in `localStorage` and verification of all frontend application routes.
-  - **Spreadsheet Tracker (`sheets/PixelToPieces_Sprint3.xlsx`):**
-    - Updated all 5 rows (Steps 1-5) to `Status = Done` and `Verified? = Yes`.
+
+---
+
+# Sprint 4 - Pre-Flight Engine, Admin Operator Portal & Fulfillment [ACTIVE]
+Date: 2026-09-11
+Goal: Build the commercial pre-flight analysis engine, operator production queue, press stage transitions, and automated dispatch fulfillment.
+
+## Sprint 4 Roadmap & Status:
+- [x] **Step 1: Pre-Flight Inspection Engine & Artwork Analysis Service (DPI check, bleed/dimensions, color space validation)** [COMPLETED & VERIFIED]
+  - Image Inspection Service (`apps/api/src/services/PreflightService.ts`):
+    - Powered by `sharp` reading MinIO artwork streams via `MinioStorageAdapter.getFileBuffer()`.
+    - Calculates effective resolution (DPI) relative to $91 \times 56\text{ mm}$ canvas ($3.58 \times 2.20\text{ inches}$) with $\ge 300\text{ DPI}$ threshold enforcement.
+    - Enforces 3mm full bleed canvas compliance (minimum $1075 \times 661\text{ px}$).
+    - Detects color space (`cmyk`, `srgb`, `rgb`) and issues structured warnings when RGB profile is submitted.
+    - Produces structured `PreflightReport` interface with status (`PASSED`, `WARNING`, `FAILED`), DPI metrics, dimensions, errors, and warnings.
+  - Relational Schema Migration (`apps/api/prisma/schema.prisma`):
+    - Added `preflightReport Json? @map("preflight_report")` to `OrderItem` model.
+    - Applied PostgreSQL migration `20260911172725_add_preflight_report_to_order_item`.
+    - Regenerated `@prisma/client` across Docker container and host.
+  - Pre-Flight API Routes (`apps/api/src/routes/preflight.ts`):
+    - Mounted router at `/api/v1/preflight`.
+    - `POST /api/v1/preflight/inspect/:fileId`: Inspects MinIO file buffer and returns live `PreflightReport`.
+  - Order Pipeline Integration (`apps/api/src/routes/orders.ts`):
+    - Automatically executes pre-flight analysis during `POST /api/v1/orders` and persists `preflightReport` onto `OrderItem` record.
+    - Exposes `preflightReport` in order retrieval endpoints (`GET /api/v1/orders/:orderId` and `GET /api/v1/orders/my-orders`).
+  - Verification Pass:
+    - Backend: `npx tsc --noEmit` verified 100% clean with 0 errors.
+    - Frontend: `npm run build` (`tsc -b && vite build`) built in 612ms with 0 errors.
+    - Automated test suite `scripts/test-sprint4-step1.mjs` executed and passed 29/29 assertions.
+  - Spreadsheet Tracker (`sheets/PixelToPieces_Sprint4.xlsx`):
+    - Row 4 (Step 1) updated to `Status = Done`, `Verified? = Yes`.
+
+- [x] **Step 2: Admin Operator Auth & Production Queue Dashboard** [COMPLETED & VERIFIED]
+  - Schema & Role-Based Access Control (RBAC):
+    - Added `role String @default("CUSTOMER")` to `Customer` model in `apps/api/prisma/schema.prisma`.
+    - Extended `OrderStatus` enum with press pipeline statuses: `PLATE_MAKING`, `ON_PRESS`, `DIE_CUTTING`, `READY_TO_SHIP`.
+    - Applied PostgreSQL migration `20260911180200_add_customer_role_and_pipeline_statuses`.
+    - Regenerated Prisma Client across Docker and host.
+  - Authentication & Middleware (`apps/api/src/middleware/adminAuth.ts`):
+    - Supports dual auth: `Authorization: Bearer ${ADMIN_API_TOKEN}` for machine tasks AND session cookies with `role === 'ADMIN'`.
+    - Strict RBAC: Rejects unauthenticated requests with `401 Unauthorized` and customer sessions with `403 Forbidden`.
+    - Exposed `ensureAdminUser()` seeding default operator account `admin@pixeltopieces.local` / `AdminPassword2026!`.
+  - Production Queue API (`apps/api/src/routes/admin.ts`):
+    - Mounted router at `/api/v1/admin`.
+    - `GET /api/v1/admin/production/queue`:
+      - Supports `shape` filtering (`standard`, `rounded`, `square`, `all`).
+      - Supports `status` filtering (defaults to active production states: `PRODUCTION_QUEUED`, `PLATE_MAKING`, `ON_PRESS`, `DIE_CUTTING`).
+      - FIFO priority ordering (`createdAt` ascending) for gang-run imposition.
+      - Returns complete order models with items, `preflightReport`, delivery address, and live queue breakdown stats.
+    - `PATCH /api/v1/admin/production/orders/:id/status`: Enables operator workflow status progression.
+  - Frontend Admin Operator Dashboard (`apps/web/src/pages/admin/ProductionQueuePage.tsx`):
+    - Mounted at `/admin/production` in `apps/web/src/App.tsx`.
+    - Client-side Admin Route Guard: Redirects unauthenticated or customer users to `/login` with an unauthorized operator notice banner.
+    - Industrial Heidelberg pressroom UI:
+      - Live pipeline counter badges (`PRODUCTION_QUEUED`, `PLATE_MAKING`, `ON_PRESS`, `DIE_CUTTING`).
+      - Die-cut shape filter tabs (`All Shapes`, `Standard Cut`, `Rounded Corners`, `Square Format`).
+      - Pre-flight status filter buttons (`All`, `Passed/Warning`, `Failed`).
+      - Search bar filtering by order number, customer name, email, or city.
+      - Order cards with FIFO sequence, customer info, delivery destination city, and workflow state selector.
+      - Pre-flight badges: Emerald `300 DPI - READY`, Amber `300 DPI - RGB WARNING`, Rose `FAIL (< 300 DPI)`.
+      - Artwork proof preview thumbnail with "Download Hi-Res for CTP" link.
+      - Collapsible Pre-Flight Inspector drawer detailing effective DPI, dimensions, bleed, and color space channels.
+    - Updated `Navbar.tsx` and `LoginPage.tsx` for seamless admin navigation and login banner notifications.
+  - Verification & Governance:
+    - Backend build: `cd apps/api; npx tsc --noEmit` exited 0.
+    - Frontend build: `cd apps/web; npm run build` built in 519ms with 0 errors.
+    - Automated test suite `scripts/test-sprint4-step2.mjs` passed all 17/17 assertions (401 unauthenticated, 403 customer, 200 admin/token, shape filters, FIFO order, status updates, queue stats).
+    - Spreadsheet Tracker (`sheets/PixelToPieces_Sprint4.xlsx`): Row 5 (Step 2) marked `Status = Done`, `Verified? = Yes`.
+
+- [x] **Step 3: Order State Machine Transitions, Sequence Enforcement & Operator Audit Timeline** [COMPLETED & VERIFIED]
+  - State Machine Service (`apps/api/src/services/OrderStateMachine.ts`):
+    - Strict forward progression rules for commercial press operations:
+      - `PRODUCTION_QUEUED` -> `PLATE_MAKING`
+      - `PLATE_MAKING` -> `ON_PRESS`
+      - `ON_PRESS` -> `DIE_CUTTING`
+      - `DIE_CUTTING` -> `READY_TO_SHIP`
+    - Emergency Floor Halt: Any active production state can transition to `CANCELLED` with mandatory operator floor reason.
+    - Terminal State Protection: `SHIPPED` and `CANCELLED` are terminal and immutable; any modification attempts strictly rejected.
+    - Backward / Illegal Jump Prevention: Directly jumping stages (e.g. `PRODUCTION_QUEUED` -> `ON_PRESS`) or reverting backward (e.g. `PLATE_MAKING` -> `PRODUCTION_QUEUED`) rejected with HTTP 400 and list of allowable next states.
+  - Relational Schema Migration (`apps/api/prisma/schema.prisma`):
+    - Added model `OrderStatusHistory` mapped to table `order_status_history` (`id`, `orderId`, `fromStatus`, `toStatus`, `operatorEmail`, `notes`, `createdAt`).
+    - Added `statusHistory OrderStatusHistory[]` relation to `Order` model.
+    - Synchronized database with `prisma db push` and regenerated `@prisma/client`.
+  - Transactional API Endpoints (`apps/api/src/routes/admin.ts`):
+    - `PATCH /api/v1/admin/production/orders/:id/status`: Validates transition sequence using `OrderStateMachine.validateTransition()` and executes atomic `prisma.$transaction` updating `Order.status` + inserting `OrderStatusHistory`.
+    - `GET /api/v1/admin/production/orders/:id/timeline`: Returns chronological audit log with operator email, from/to states, timestamps, and floor notes.
+    - Updated `GET /api/v1/orders/:orderId` and `GET /api/v1/orders/my-orders` in `apps/api/src/routes/orders.ts` to include `statusHistory`.
+  - Frontend Admin Operator Dashboard (`apps/web/src/pages/admin/ProductionQueuePage.tsx`):
+    - Guided progressive action buttons: `Advance to Plate Making` -> `Start Press Run` -> `Move to Die Cutting` -> `Ready to Ship`.
+    - Emergency Floor Halt button opening operator modal with mandatory reason prompt.
+    - Interactive slide-out Floor Audit Log timeline drawer showing full chronological operator history.
+  - Customer Order Progress Tracker (`apps/web/src/pages/AccountPage.tsx`):
+    - Multi-stage visual `PressroomTracker` progress bar: `Order Placed` -> `Plate Making` -> `On Press` -> `Die Cutting` -> `Ready to Ship` -> `Shipped`.
+    - Real-time indicator of active press stage and latest operator timestamp.
+  - Verification & Governance:
+    - Backend build: `cd apps/api; npx tsc --noEmit` exited with 0 errors.
+    - Frontend build: `cd apps/web; npm run build` built in 1.37s with 0 errors.
+    - Automated test suite `scripts/test-sprint4-step3.mjs` passed all 17/17 assertions (RBAC 401/403, illegal jump rejection, backward transition rejection, valid forward progression, chronological audit log, customer visibility, emergency floor halt, terminal state enforcement).
+    - Regression test `scripts/test-sprint4-step2.mjs` passed all 17/17 assertions.
+    - Spreadsheet Tracker (`sheets/PixelToPieces_Sprint4.xlsx`): Row 6 (Step 3) marked `Status = Done`, `Verified? = Yes` with `#C6E0B4` green fill.
+
+- [x] **Step 4: Dispatch & Shipping Fulfillment (Carrier Tracking, Transition to SHIPPED & Mailhog Dispatch)** [COMPLETED & VERIFIED]
+  - Schema Fulfillment Enhancements (`apps/api/prisma/schema.prisma`):
+    - Added `trackingNumber String? @map("tracking_number")`, `carrier String? @map("carrier")`, and `shippedAt DateTime? @map("shipped_at")` to model `Order`.
+    - Applied migrations with `docker compose exec -T backend_api npx prisma db push` and regenerated `@prisma/client`.
+  - Dispatch & Shipping API Route (`apps/api/src/routes/admin.ts`):
+    - Added `POST /api/v1/admin/production/orders/:id/ship` (and alias `/orders/:id/ship`) guarded by `adminAuth`.
+    - Payload validation: Requires non-empty `carrier` and `trackingNumber` (returns 400 on missing fields, 404 on missing order).
+    - Strict sequence pre-condition: Enforces `order.status === 'READY_TO_SHIP'`, rejecting non-ready states (e.g., `PRODUCTION_QUEUED`) with HTTP 400.
+    - Atomic execution: Updates `Order.status = 'SHIPPED'`, `carrier`, `trackingNumber`, `shippedAt = new Date()`, and creates `OrderStatusHistory` record `READY_TO_SHIP -> SHIPPED` with operator email and tracking notes.
+    - Dispatches comprehensive dispatch notification email via `MailhogEmailAdapter` to customer email and internal team copy (`teampixeltopieces@gmail.com`).
+  - Order Retrieval Payloads:
+    - Updated `GET /api/v1/orders/my-orders` and `GET /api/v1/orders/:orderId` in `apps/api/src/routes/orders.ts` to include `carrier`, `trackingNumber`, and `shippedAt`.
+  - Frontend Operator Dashboard (`apps/web/src/pages/admin/ProductionQueuePage.tsx`):
+    - Added "Dispatch & Ship Order" action button for orders in `READY_TO_SHIP`.
+    - Modal popup with carrier dropdown (`Blue Dart`, `Delhivery`, `DTDC`, `Speed Post`, `Bluedart Apex Cargo`), tracking number input, and fulfillment notes.
+    - Rendered Courier Tracking Badge (`Carrier + AWB`) on shipped order cards.
+  - Frontend Customer Account (`apps/web/src/pages/AccountPage.tsx`):
+    - Updated `PressroomTracker` to mark Stage 6 ("Dispatched / Shipped") as fully completed when `status === 'SHIPPED'`.
+    - Added styled courier dispatch banner displaying carrier partner, tracking AWB number, and dispatch date.
+  - Verification & Governance:
+    - Automated verification suite `scripts/test-sprint4-step4.mjs`: All 15/15 tests passed (RBAC 401/403, missing field validation, 404 missing order, rejection of non-READY_TO_SHIP orders, successful dispatch, status history logging, Mailhog email delivery, customer API exposure, terminal state immutability).
+    - TypeScript compilation: `npx tsc --noEmit` on both `apps/api` and `apps/web` exited with 0 errors.
+    - Production bundle build: `npm run build` on `apps/web` passed in 615ms with 0 errors.
+    - Spreadsheet Tracker (`sheets/PixelToPieces_Sprint4.xlsx`): Row 7 (Step 4) marked `Status = Done`, `Verified? = Yes` with `#C6E0B4` green fill.
+
+- [x] **Step 5: Minimal verification pass across Pre-Flight, Operator Queue & Dispatch Notifications** [COMPLETED & VERIFIED — SPRINT 4 100% CLOSEOUT]
+  - Master End-to-End Test Suite (`scripts/test-sprint4-final.mjs`):
+    - Executed 19 exhaustive assertions across all 5 operational sections with 100% success rate:
+      - **Section 1: Customer Order & Pre-Flight Analysis:** Registered fresh customer, generated 300 DPI bleed-compliant image buffer ($1075 \times 661\text{ px}$), uploaded to MinIO, populated cart with rounded visiting cards, placed order, verified preflightReport persisted on `OrderItem` with 300 DPI, bleed compliance, sRGB advisory, and simulated payment approval to `PRODUCTION_QUEUED`.
+      - **Section 2: Operator RBAC & Queue Filtering:** Authenticated admin operator session, verified customer 403 Forbidden rejection on operator queue, verified FIFO queue order (oldest timestamp first across 15 active orders), and verified die-cut shape filtering (`?shape=rounded`).
+      - **Section 3: Pressroom State Transitions & Audit Timeline:** Step-by-step state machine advance: `PRODUCTION_QUEUED` &rarr; `PLATE_MAKING` &rarr; `ON_PRESS` &rarr; `DIE_CUTTING` &rarr; `READY_TO_SHIP`, and verified complete chronological operator audit timeline with operator email and machine station notes.
+      - **Section 4: Shipping Fulfillment & Mailhog Verification:** Dispatched order via `POST /api/v1/admin/production/orders/:id/ship` with carrier `"Blue Dart"` and AWB `"BD-FINAL-2026-0001"`. Queried Mailhog REST API confirming customer dispatch email delivery with matching order number, carrier, and tracking AWB.
+      - **Section 5: Customer Account Order Reflection:** Customer queried `GET /api/v1/orders/my-orders` confirming `SHIPPED` status with carrier and AWB, and single order detail query confirming 6 press stages completed and complete audit history.
+  - Zero Mock Data: Real PostgreSQL relational persistence, real Redis sessions, real MinIO object storage, and real Mailhog SMTP transmission.
+  - Build & Type Verification:
+    - Backend API: `cd apps/api; npx tsc --noEmit` exited 0 (0 errors).
+    - Frontend Web: `cd apps/web; npm run build` (`tsc -b && vite build`) built in 615ms with 0 errors.
+  - Governance Workbook (`sheets/PixelToPieces_Sprint4.xlsx`):
+    - All 5 steps (Row 4 to Row 8) marked `Status = Done`, `Verified? = Yes` with `#C6E0B4` soft green fill. Sprint 4 is 100% complete.
+
+
+

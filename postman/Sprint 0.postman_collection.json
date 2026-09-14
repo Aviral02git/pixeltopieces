@@ -1,0 +1,175 @@
+{
+  "info": {
+    "_postman_id": "d0f10462-6e54-443e-9265-2b37a71210c1",
+    "name": "Sprint 0",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "40909354"
+  },
+  "item": [
+    {
+      "name": "upload_test",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": [
+                "/E:/pxp/dummy.png"
+              ]
+            }
+          ]
+        },
+        "url": {
+          "raw": "http://localhost:13000/api/v1/uploads",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "13000",
+          "path": [
+            "api",
+            "v1",
+            "uploads"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "upload_test Copy",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": [
+                "/E:/pxp/big_test.png"
+              ]
+            }
+          ]
+        },
+        "url": {
+          "raw": "http://localhost:13000/api/v1/uploads",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "13000",
+          "path": [
+            "api",
+            "v1",
+            "uploads"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "upload_test Copy 2",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": [
+                "/E:/pxp/big_test.png"
+              ]
+            }
+          ]
+        },
+        "url": {
+          "raw": "http://localhost:13000/api/v1/uploads",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "13000",
+          "path": [
+            "api",
+            "v1",
+            "uploads"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Products verify",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": ""
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "auth me verify",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": ""
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": ""
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "products visiting cards",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": ""
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "uploads",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": ""
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "calculate verify",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": ""
+        }
+      },
+      "response": []
+    }
+  ]
+}

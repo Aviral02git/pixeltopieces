@@ -48,4 +48,14 @@ export class MinioStorageAdapter implements StorageAdapter {
       size: stat.size,
     };
   }
+
+  async getFileBuffer(bucketName: string, objectName: string): Promise<Buffer> {
+    const { stream } = await this.getFileStream(bucketName, objectName);
+    const chunks: Buffer[] = [];
+    return new Promise((resolve, reject) => {
+      stream.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+      stream.on('end', () => resolve(Buffer.concat(chunks)));
+      stream.on('error', (err) => reject(err));
+    });
+  }
 }

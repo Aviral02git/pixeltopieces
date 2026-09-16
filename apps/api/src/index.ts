@@ -16,6 +16,7 @@ import cartRoutes from './routes/cart';
 import checkoutRoutes from './routes/checkout';
 import orderRoutes from './routes/orders';
 import preflightRoutes from './routes/preflight';
+import paymentRoutes from './routes/payments';
 
 const app = express();
 
@@ -27,7 +28,14 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json());
+
+app.use(
+  express.json({
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 
 const secrets = new DotenvSecretsAdapter();
 const port = secrets.getSecret('PORT') || 3000;
@@ -129,6 +137,7 @@ app.use('/api/v1/cart', cartRoutes);
 app.use('/api/v1/checkout', checkoutRoutes);
 app.use('/api/v1/orders', orderRoutes);
 app.use('/api/v1/preflight', preflightRoutes);
+app.use('/api/v1/payments', paymentRoutes);
 
 app.listen(port as number, '0.0.0.0', () => {
   console.log(`Backend API running on port ${port}`);

@@ -75,13 +75,31 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
 
     const customerId = (req.session as any)?.customerId || null;
 
-    // Execute pre-flight artwork analysis for each item
+    // Execute pre-flight artwork analysis for each item using product SKU profile
     const itemsWithReports = await Promise.all(
       items.map(async (it) => {
         let preflightReport = null;
+        let productSku = 'VISITING_CARD';
+        try {
+          const prod = await prisma.product.findFirst({
+            where: {
+              OR: [
+                { id: it.productId },
+                { slug: it.productId },
+                { name: it.productName },
+              ],
+            },
+          });
+          if (prod?.sku) {
+            productSku = prod.sku;
+          }
+        } catch (e) {
+          console.error('[Error resolving product SKU for order item]', e);
+        }
+
         if (it.artworkFileId) {
           try {
-            preflightReport = await preflightService.inspectArtwork(it.artworkFileId);
+            preflightReport = await preflightService.inspectArtwork(it.artworkFileId, productSku);
           } catch (e) {
             console.error('[Preflight Inspection Error during Order Creation]', e);
           }
@@ -89,6 +107,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
         return {
           productId: it.productId,
           productName: it.productName,
+          sku: productSku,
           quantity: it.quantity,
           unitPrice: it.unitPrice,
           totalPrice: it.total,
@@ -370,6 +389,8 @@ router.get('/my-orders', requireAuth, async (req: Request, res: Response): Promi
         shippingMethod: order.shippingMethod,
         paymentMethod: order.paymentMethod,
         paymentId: order.paymentId,
+        gatewayOrderId: order.gatewayOrderId || null,
+        paymentSignature: order.paymentSignature || null,
         carrier: order.carrier || null,
         trackingNumber: order.trackingNumber || null,
         shippedAt: order.shippedAt ? order.shippedAt.toISOString() : null,
@@ -379,6 +400,7 @@ router.get('/my-orders', requireAuth, async (req: Request, res: Response): Promi
           id: it.id,
           productId: it.productId,
           productName: it.productName,
+          sku: (it as any).sku || null,
           quantity: it.quantity,
           unitPrice: Number(it.unitPrice),
           totalPrice: Number(it.totalPrice),
@@ -441,6 +463,8 @@ router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
       shippingMethod: order.shippingMethod,
       paymentMethod: order.paymentMethod,
       paymentId: order.paymentId,
+      gatewayOrderId: order.gatewayOrderId || null,
+      paymentSignature: order.paymentSignature || null,
       carrier: order.carrier || null,
       trackingNumber: order.trackingNumber || null,
       shippedAt: order.shippedAt ? order.shippedAt.toISOString() : null,
@@ -450,6 +474,7 @@ router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
         id: it.id,
         productId: it.productId,
         productName: it.productName,
+        sku: (it as any).sku || null,
         quantity: it.quantity,
         unitPrice: Number(it.unitPrice),
         totalPrice: Number(it.totalPrice),

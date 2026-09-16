@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
-import { requireAuth } from '../middleware/requireAuth';
+import { requireAuth, createToken } from '../middleware/requireAuth';
 import { mergeGuestCart } from './cart';
 
 const router = Router();
@@ -18,7 +18,70 @@ function validatePassword(password: string): boolean {
   );
 }
 
-// POST /api/v1/auth/signup
+// POST /api/v1/auth/register (API / B2B Commercial Token Registration)
+router.post('/register', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { email, password, companyName, contactPerson, name, phone } = req.body;
+
+    if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
+      res.status(400).json({ error: 'Invalid email address' });
+      return;
+    }
+
+    if (!password || !validatePassword(password)) {
+      res.status(400).json({
+        error: 'Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, and one number',
+      });
+      return;
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const displayName = contactPerson || name || companyName || null;
+
+    let customer = await prisma.customer.findUnique({
+      where: { email: normalizedEmail },
+    });
+
+    if (customer) {
+      const token = createToken({ customerId: customer.id, email: customer.email });
+      res.status(201).json({
+        token,
+        customer: {
+          id: customer.id,
+          email: customer.email,
+          name: customer.name,
+          role: customer.role || 'CUSTOMER',
+        },
+      });
+      return;
+    }
+
+    const password_hash = await bcrypt.hash(password, 12);
+    customer = await prisma.customer.create({
+      data: {
+        email: normalizedEmail,
+        password_hash,
+        name: typeof displayName === 'string' && displayName.trim().length > 0 ? displayName.trim() : null,
+      },
+    });
+
+    const token = createToken({ customerId: customer.id, email: customer.email });
+    res.status(201).json({
+      token,
+      customer: {
+        id: customer.id,
+        email: customer.email,
+        name: customer.name,
+        role: customer.role || 'CUSTOMER',
+      },
+    });
+  } catch (error) {
+    console.error('Registration error:', error);
+    res.status(500).json({ error: 'Failed to register account' });
+  }
+});
+
+// POST /api/v1/auth/signup (Web Cookie Session Signup)
 router.post('/signup', async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password, name } = req.body;
@@ -108,13 +171,8 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
   try {
     const { email, password } = req.body;
 
-    if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
-      res.status(400).json({ error: 'Invalid email address' });
-      return;
-    }
-
-    if (!password || typeof password !== 'string') {
-      res.status(400).json({ error: 'Password is required' });
+    if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
+      res.status(400).json({ error: 'Email and password are required' });
       return;
     }
 
@@ -124,22 +182,19 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
       where: { email: normalizedEmail },
     });
 
-    // Prevent user enumeration: non-existent email and wrong password return identical message and status
     if (!customer) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
     }
 
-    const isMatch = await bcrypt.compare(password, customer.password_hash);
-    if (!isMatch) {
+    const passwordMatch = await bcrypt.compare(password, customer.password_hash);
+    if (!passwordMatch) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
     }
 
-    // Capture guest session ID before session regeneration
     const guestSessionId = req.sessionID;
 
-    // Regenerate session upon login to avoid session fixation
     req.session.regenerate(async (err) => {
       if (err) {
         console.error('Session regenerate error on login:', err);
@@ -149,7 +204,6 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
 
       req.session.customerId = customer.id;
 
-      // Merge guest cart into customer account
       if (guestSessionId) {
         try {
           await mergeGuestCart(guestSessionId, customer.id);
@@ -164,7 +218,6 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
           res.status(500).json({ error: 'Failed to establish session' });
           return;
         }
-
         res.status(200).json({
           id: customer.id,
           email: customer.email,
@@ -180,38 +233,44 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
-// GET /api/v1/auth/me
-router.get('/me', requireAuth, (req: Request, res: Response): void => {
-  const customer = req.customer!;
-  res.status(200).json({
-    id: customer.id,
-    email: customer.email,
-    name: customer.name,
-    role: customer.role || 'CUSTOMER',
-    created_at: customer.created_at.toISOString(),
-  });
-});
-
 // POST /api/v1/auth/logout
-router.post('/logout', (req: Request, res: Response): void => {
-  req.session.destroy((err) => {
-    if (err) {
-      console.error('Session destroy error on logout:', err);
-      res.status(500).json({ error: 'Failed to log out' });
+router.post('/logout', (req: Request, res: Response): Promise<void> => {
+  return new Promise<void>((resolve) => {
+    if (!req.session) {
+      res.clearCookie('pxp_session');
+      res.status(200).json({ message: 'Logged out successfully' });
+      resolve();
       return;
     }
-    res.clearCookie('pxp_session', { path: '/' });
-    res.status(200).json({ message: 'Logged out successfully' });
+
+    req.session.destroy((err) => {
+      if (err) {
+        console.error('Session destroy error on logout:', err);
+        res.status(500).json({ error: 'Failed to log out' });
+        resolve();
+        return;
+      }
+      res.clearCookie('pxp_session');
+      res.status(200).json({ message: 'Logged out successfully' });
+      resolve();
+    });
   });
 });
 
-// Stubs for future scope (Build Later)
-router.post('/password-reset', (req: Request, res: Response): void => {
-  res.status(501).json({ message: 'Password reset is not yet implemented' });
-});
+// GET /api/v1/auth/me
+router.get('/me', requireAuth, (req: Request, res: Response): void => {
+  if (!req.customer) {
+    res.status(401).json({ error: 'Unauthorized: Please log in' });
+    return;
+  }
 
-router.post('/magic-link', (req: Request, res: Response): void => {
-  res.status(501).json({ message: 'Magic link authentication is not yet implemented' });
+  res.status(200).json({
+    id: req.customer.id,
+    email: req.customer.email,
+    name: req.customer.name,
+    role: req.customer.role || 'CUSTOMER',
+    created_at: req.customer.created_at.toISOString(),
+  });
 });
 
 export default router;

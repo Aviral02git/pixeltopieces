@@ -261,5 +261,85 @@ Goal: Build the commercial pre-flight analysis engine, operator production queue
   - Governance Workbook (`sheets/PixelToPieces_Sprint4.xlsx`):
     - All 5 steps (Row 4 to Row 8) marked `Status = Done`, `Verified? = Yes` with `#C6E0B4` soft green fill. Sprint 4 is 100% complete.
 
+## Sprint 5: Catalog Expansion, Dynamic Pre-Flight & Multi-Product Ordering [IN PROGRESS]
+- Authoritative Task Reference: `sheets/PixelToPieces_Sprint5.xlsx` -> Sheet `Sprint 5`
+- [ ] **Step 1: Multi-Product Catalog & Dimension Matrix (Letterheads A4, Marketing Flyers A5, Envelopes DL)** [IN PROGRESS]
+  - Schema extension: Product attributes `sku`, `trimWidthMm`, `trimHeightMm`, `bleedMm`, `defaultDpi`, `pricingMatrix`, expanded enums `ProductCategory` and `VariantAxis`.
+  - Catalog seeding: VISITING_CARD (85x55mm), LETTERHEAD_A4 (210x297mm), FLYER_A5 (148x210mm), ENVELOPE_DL (110x220mm) with GSM matrices.
+  - PreflightService refactor: Dynamic dimension profile evaluation with orientation tolerance and exact DPI computing.
+  - API & Storefront integration: Multi-product navigation, adaptive configurator canvas, and order item SKU pre-flight binding.
+- [ ] **Step 2: Production Payment Gateway & Webhook Signature Engine** [NOT STARTED]
+- [ ] **Step 3: Gang-Run Imposition Layout Generator** [NOT STARTED]
+- [ ] **Step 4: Customer Visual Proofing Canvas & Hi-Res Print PDF Generator** [NOT STARTED]
+- [ ] **Step 5: Master Integration Verification & Multi-Product Flow Pass** [NOT STARTED]
 
+# Sprint 5 - Catalog Expansion, Dynamic Pre-Flight, Gateway Integration & Imposition [ACTIVE]
+Date: 2026-09-16
+Goal: Expand commercial catalog with dynamic dimension matrices (Letterheads, Flyers, Envelopes), dynamic SKU preflight inspection, production payment gateway, and gang-run imposition layout generator.
 
+## Sprint 5 Roadmap & Status:
+- [x] **Step 1: Multi-Product Catalog & Dimension Matrix (Letterheads A4, Marketing Flyers A5/A4, Envelopes DL)** [COMPLETED & VERIFIED]
+  - Schema & Database Updates (`apps/api/prisma/schema.prisma`):
+    - Extended `ProductCategory` enum: `visiting_cards`, `stationery_letterheads`, `stationery`, `marketing_flyers`, `marketing`, `envelopes`, `packaging_labels`.
+    - Extended `Product` model: `sku` (`String? @unique`), `trimWidthMm`, `trimHeightMm`, `bleedMm` (default 3), `defaultDpi` (default 300), and `pricingMatrix` (`Json?`).
+    - Added `sku String?` to `OrderItem` model.
+    - Synchronized schema via `prisma db push` and generated Prisma Client across host and Docker container.
+  - Multi-Product Catalog Seeding (`apps/api/prisma/seed.ts`):
+    - `VISITING_CARD`: $85 \times 55\text{ mm}$ (3mm bleed, $91 \times 61\text{ mm}$ canvas), 350 GSM Art Card, MOQ 1,000 (step 1,000), die-cut variants (Standard, Rounded, Square), starting ₹1.30/card.
+    - `LETTERHEAD_A4`: $210 \times 297\text{ mm}$ (3mm bleed, $216 \times 303\text{ mm}$ canvas), 100 GSM / 120 GSM Executive Bond, MOQ 500 (step 500), starting ₹3.20/sheet.
+    - `FLYER_A5`: $148 \times 210\text{ mm}$ (3mm bleed, $154 \times 216\text{ mm}$ canvas), 130 GSM Gloss / 170 GSM Matte Art Paper, MOQ 500 (step 500), starting ₹1.80/flyer.
+    - `ENVELOPE_DL`: $110 \times 220\text{ mm}$ (3mm bleed, $116 \times 226\text{ mm}$ canvas), 100 GSM Royal Executive Bond (Standard & Window cut), MOQ 500 (step 500), starting ₹3.80/env.
+  - Dynamic Pre-Flight Engine (`apps/api/src/services/PreflightService.ts`):
+    - Added `ProductDimensionProfile` and `PRODUCT_PROFILES` map.
+    - Dynamic calculation of required bleed canvas and resolution (DPI) thresholds tailored to product trim dimensions + 3mm bleed margin.
+    - Added orientation flexibility and backwards compatibility for standard card sizes ($89 \times 51\text{ mm}$ and $85 \times 55\text{ mm}$).
+    - Aliased `analyzeArtwork` and updated `inspectArtwork` to accept SKU / custom profiles.
+  - API Routes Integration:
+    - `preflight.ts`: Accepts `?sku=` query or body parameter.
+    - `products.ts`: Returns `sku`, dimensions, and `pricingMatrix`.
+    - `cart.ts`: Dynamically validates MOQ (500 vs 1000) and step increments based on product base tiers.
+    - `orders.ts`: Populates `sku` on `OrderItem`, runs dynamic SKU-specific pre-flight inspection, and serializes `sku` on retrieval endpoints.
+  - Frontend Storefront (`apps/web/src/pages/ProductDetailPage.tsx`):
+    - Dynamic geometry preview supporting A4 Letterhead sheet, A5 Flyer sheet, DL Wallet Envelope, and Visiting Card die-cut shapes.
+    - Dynamic MOQ stepper adapting to 500 vs 1,000 unit increments.
+    - Dynamic paper finish notes and unit pricing labels (`card`, `sheet`, `env`, `unit`).
+  - Verification & Governance:
+    - Automated verification suite `scripts/test-sprint5-step1.mjs`: All 11/11 tests passed across 4 sections.
+    - Backend build: `cd apps/api; npx tsc --noEmit` exited 0 (0 errors).
+    - Frontend build: `cd apps/web; npm run build` (`tsc -b && vite build`) built in 462ms with 0 errors.
+    - Spreadsheet Tracker (`sheets/PixelToPieces_Sprint5.xlsx`): Row 4 (Step 1) marked `Status = Done`, `Verified? = Yes` with `#C6E0B4` green fill.
+
+- [ ] **Step 2: Production Payment Gateway & Webhook Signature Engine** [NEXT]
+- [ ] **Step 3: Gang-Run Imposition Layout Generator** [PENDING]
+- [ ] **Step 4: Customer Visual Proofing Canvas & Hi-Res Print PDF Generator** [PENDING]
+- [ ] **Step 5: Master Integration Verification & Multi-Product Flow Pass** [PENDING]
+
+- [x] **Step 2: Production Payment Gateway & Webhook Signature Engine (Razorpay HMAC Verification)** [COMPLETED & VERIFIED]
+  - Relational Schema & Enum Updates (`apps/api/prisma/schema.prisma`):
+    - Added `PAYMENT_FAILED` to `OrderStatus` enum.
+    - Added `gatewayOrderId String? @map("gateway_order_id")` and `paymentSignature String? @map("payment_signature")` to `Order` model.
+    - Synchronized schema via `docker compose exec -T backend_api npx prisma db push` and regenerated Prisma Client on host and container.
+  - Payment Service & Cryptographic HMAC Verification (`apps/api/src/services/PaymentService.ts`):
+    - `createPaymentOrder(orderId, amountInr, currency)`: Generates gateway order ID (`order_<hex>`) and saves `gatewayOrderId` on Order record.
+    - `verifyWebhookSignature(rawBody, signature, secret)`: Computes HMAC-SHA256 digest over the raw payload buffer using `crypto.createHmac('sha256', secret)` and performs timing-safe buffer comparison via `crypto.timingSafeEqual`.
+    - `verifyPaymentSignature(orderId, paymentId, signature, secret)`: Validates client callback signature `HMAC-SHA256(orderId|paymentId)` using timing-safe comparison.
+    - Helper methods: `generateWebhookSignature` and `generatePaymentSignature`.
+  - Webhook & Payment API Endpoints (`apps/api/src/routes/payments.ts`):
+    - Mounted at `/api/v1/payments`.
+    - `POST /api/v1/payments/create-order`: Guarded by `requireAuth`. Enforces order ownership, verifies `PENDING_PAYMENT` state, and returns gateway credentials.
+    - `POST /api/v1/payments/webhook`: Captures `req.rawBody` buffer, verifies `x-razorpay-signature`, rejecting tampered/forged/missing signatures with HTTP 400.
+      - `payment.captured` / `order.paid`: Matches order by `gatewayOrderId`, enforces idempotency guard (returns 200 with `alreadyProcessed: true` if already handled), atomically updates status to `PRODUCTION_QUEUED`, sets `paymentId` and `paymentSignature`, logs `OrderStatusHistory` entry, and dispatches invoice email via `MailhogEmailAdapter`.
+      - `payment.failed`: Transitions order to `PAYMENT_FAILED` and records failure reason and error code in `OrderStatusHistory`.
+    - `POST /api/v1/payments/verify`: Guarded by `requireAuth`. Validates client checkout callback signature and advances order if not already processed.
+  - State Machine Synchronization (`apps/api/src/services/OrderStateMachine.ts`):
+    - Added `PAYMENT_FAILED` transitions: `PENDING_PAYMENT` &rarr; `PAYMENT_FAILED`, and `PAYMENT_FAILED` &rarr; `[PENDING_PAYMENT, PRODUCTION_QUEUED, CANCELLED]`.
+  - Frontend Checkout & Sandbox Integration (`apps/web/src/components/PaymentModal.tsx`):
+    - Automatically initializes gateway order via `POST /api/v1/payments/create-order` on modal mount.
+    - Displays Gateway Order ID, Razorpay Key ID, and HMAC SHA256 timing-safe security badge.
+    - Provides interactive controls to simulate authorized payment (advancing to `PRODUCTION_QUEUED`) or test card failure (advancing to `PAYMENT_FAILED`).
+  - Verification & Governance:
+    - Master automated test suite `scripts/test-sprint5-step2.mjs`: All 35/35 assertions passed (0 failed) across 6 operational sections.
+    - Regression test `scripts/test-sprint5-step1.mjs`: 11/11 tests passed.
+    - TypeScript compilation: `cd apps/api; npx tsc --noEmit` &rarr; 0 errors.
+    - Frontend bundle build: `cd apps/web; npm run build` &rarr; 0 errors (built in 452ms).
+    - Governance Tracker (`sheets/PixelToPieces_Sprint5.xlsx`): Row 5 (Step 2) marked `Status = Done`, `Verified? = Yes` with `#C6E0B4` soft green fill.

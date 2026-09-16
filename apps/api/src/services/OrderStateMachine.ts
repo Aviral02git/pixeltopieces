@@ -14,8 +14,9 @@ export interface TransitionValidationResult {
  * PRODUCTION_QUEUED -> PLATE_MAKING -> ON_PRESS -> DIE_CUTTING -> READY_TO_SHIP -> SHIPPED
  */
 export const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  [OrderStatus.PENDING_PAYMENT]: [OrderStatus.PAID, OrderStatus.CANCELLED],
+  [OrderStatus.PENDING_PAYMENT]: [OrderStatus.PAID, OrderStatus.PRODUCTION_QUEUED, OrderStatus.PAYMENT_FAILED, OrderStatus.CANCELLED],
   [OrderStatus.PAID]: [OrderStatus.PREFLIGHT_PENDING, OrderStatus.PRODUCTION_QUEUED, OrderStatus.CANCELLED],
+  [OrderStatus.PAYMENT_FAILED]: [OrderStatus.PENDING_PAYMENT, OrderStatus.PRODUCTION_QUEUED, OrderStatus.CANCELLED],
   [OrderStatus.PREFLIGHT_PENDING]: [OrderStatus.PRODUCTION_QUEUED, OrderStatus.CANCELLED],
   [OrderStatus.PRODUCTION_QUEUED]: [OrderStatus.PLATE_MAKING, OrderStatus.CANCELLED],
   [OrderStatus.PLATE_MAKING]: [OrderStatus.ON_PRESS, OrderStatus.CANCELLED],
@@ -103,7 +104,7 @@ export class OrderStateMachine {
    */
   static getPrimaryNextState(currentStatus: OrderStatus): OrderStatus | null {
     const allowed = this.getAllowedNextStates(currentStatus);
-    const progressive = allowed.filter((s) => s !== OrderStatus.CANCELLED);
+    const progressive = allowed.filter((s) => s !== OrderStatus.CANCELLED && s !== OrderStatus.PAYMENT_FAILED);
     return progressive.length > 0 ? progressive[0] : null;
   }
 }

@@ -1,3 +1,6 @@
 node_modules/
 **/node_modules/
 sheets/
+manual-verification*
+scripts/test-sprint5-step1.mjs
+docs/walkthroughs/*

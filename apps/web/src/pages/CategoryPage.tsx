@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useParams, useLocation } from 'react-router-dom';
 import { 
   Layers, 
@@ -7,7 +7,9 @@ import {
   Sparkles, 
   Boxes, 
   ArrowLeft,
-  Filter
+  Filter,
+  FileText,
+  Mail
 } from 'lucide-react';
 
 interface Product {
@@ -17,6 +19,10 @@ interface Product {
   slug: string;
   base_price: string;
   active: boolean;
+  trimWidthMm?: number | null;
+  trimHeightMm?: number | null;
+  bleedMm?: number | null;
+  spec?: any;
 }
 
 const CATEGORY_TITLES: Record<string, { title: string; subtitle: string }> = {
@@ -26,7 +32,15 @@ const CATEGORY_TITLES: Record<string, { title: string; subtitle: string }> = {
   },
   stationery_letterheads: {
     title: 'Stationery & Letterheads',
-    subtitle: 'Executive corporate stationery, watermarked stocks, and letterheads crafted for high-end professional correspondence.',
+    subtitle: 'Executive corporate stationery, watermarked stocks, and A4 letterheads crafted for high-end professional correspondence.',
+  },
+  marketing_flyers: {
+    title: 'Marketing Flyers & Leaflets',
+    subtitle: 'High-impact full-color promotional flyers on premium gloss and art paper stocks, engineered for wholesale distribution.',
+  },
+  envelopes: {
+    title: 'Executive Envelopes',
+    subtitle: 'DL business envelopes with peel & seal adhesive strips and optional address window die-cuts.',
   },
   packaging_labels: {
     title: 'Packaging & Labels',
@@ -150,7 +164,27 @@ export default function CategoryPage() {
                 : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
             }`}
           >
-            Stationery & Letterheads
+            Letterheads
+          </Link>
+          <Link
+            to="/category/marketing_flyers"
+            className={`px-3.5 py-2 rounded-lg transition-colors shrink-0 ${
+              activeCategory === 'marketing_flyers'
+                ? 'bg-[#173424] text-white shadow-xs'
+                : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
+            }`}
+          >
+            Marketing Flyers
+          </Link>
+          <Link
+            to="/category/envelopes"
+            className={`px-3.5 py-2 rounded-lg transition-colors shrink-0 ${
+              activeCategory === 'envelopes'
+                ? 'bg-[#173424] text-white shadow-xs'
+                : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
+            }`}
+          >
+            Envelopes
           </Link>
           <Link
             to="/category/packaging_labels"
@@ -187,65 +221,103 @@ export default function CategoryPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {products.map((product) => (
-                <div
-                  key={product.id}
-                  className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col group"
-                >
-                  {/* Visual Card Preview Header */}
-                  <div className="bg-gradient-to-br from-gray-900 via-[#173424] to-[#0f2318] p-8 flex items-center justify-center relative overflow-hidden">
-                    <div className="w-44 h-28 bg-white/10 backdrop-blur-xs border border-white/20 rounded-lg p-3 text-white flex flex-col justify-between shadow-lg group-hover:scale-105 transition-transform duration-300">
-                      <div className="flex justify-between items-center">
-                        <span className="text-[9px] font-mono tracking-widest text-emerald-300 uppercase">
-                          Press Ready
-                        </span>
-                        <Layers className="w-3.5 h-3.5 text-emerald-400" />
+              {products.map((product) => {
+                const isVisitingCard = product.category === 'visiting_cards';
+                const isLetterhead = product.category === 'stationery_letterheads';
+                const isFlyer = product.category === 'marketing_flyers';
+                const isEnvelope = product.category === 'envelopes';
+
+                const targetUrl = isVisitingCard
+                  ? `/visiting-cards/${product.slug}`
+                  : `/category/${product.category}/${product.slug}`;
+
+                const minBatch = isVisitingCard ? '1,000 units' : '500 units';
+                const unitLabel = isVisitingCard ? 'card' : isEnvelope ? 'env' : 'unit';
+
+                return (
+                  <div
+                    key={product.id}
+                    className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col group"
+                  >
+                    {/* Visual Card Preview Header */}
+                    <div className="bg-gradient-to-br from-gray-900 via-[#173424] to-[#0f2318] p-8 flex items-center justify-center relative overflow-hidden">
+                      <div className="w-44 h-28 bg-white/10 backdrop-blur-xs border border-white/20 rounded-lg p-3 text-white flex flex-col justify-between shadow-lg group-hover:scale-105 transition-transform duration-300">
+                        <div className="flex justify-between items-center">
+                          <span className="text-[9px] font-mono tracking-widest text-emerald-300 uppercase">
+                            {product.trimWidthMm && product.trimHeightMm
+                              ? `${product.trimWidthMm}x${product.trimHeightMm} mm`
+                              : 'Press Ready'}
+                          </span>
+                          {isLetterhead ? (
+                            <FileText className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : isEnvelope ? (
+                            <Mail className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Layers className="w-3.5 h-3.5 text-emerald-400" />
+                          )}
+                        </div>
+                        <div>
+                          <p className="text-xs font-extrabold tracking-tight truncate">{product.name}</p>
+                          <p className="text-[9px] text-gray-300">
+                            {product.spec?.substrate || 'Commercial Offset Spec'}
+                          </p>
+                        </div>
                       </div>
+                    </div>
+
+                    {/* Card Body */}
+                    <div className="p-6 flex-1 flex flex-col justify-between">
                       <div>
-                        <p className="text-xs font-extrabold tracking-tight truncate">{product.name}</p>
-                        <p className="text-[9px] text-gray-300">Commercial 350+ GSM</p>
+                        <div className="flex items-start justify-between gap-2 mb-2">
+                          <h3 className="font-bold text-lg text-gray-900 group-hover:text-emerald-800 transition-colors">
+                            {product.name}
+                          </h3>
+                          <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-100 px-2 py-1 rounded shrink-0">
+                            From &#8377;{parseFloat(product.base_price).toFixed(2)}/{unitLabel}
+                          </span>
+                        </div>
+
+                        <p className="text-xs text-gray-500 leading-relaxed mb-4">
+                          {isLetterhead
+                            ? 'Watermarked executive corporate bond paper with high-opacity offset print fidelity.'
+                            : isFlyer
+                            ? 'Vibrant promotional gloss art paper with 3mm bleed proofing for direct-mail campaigns.'
+                            : isEnvelope
+                            ? 'Executive business envelopes with precision peel & seal adhesive strips.'
+                            : 'Industrial offset & digital runs with custom die-cutting, UV finishes, and live tiered calculation.'}
+                        </p>
+
+                        <div className="space-y-1.5 text-[11px] text-gray-600 mb-6 bg-gray-50 p-3 rounded-lg border border-gray-100">
+                          <div className="flex items-center gap-2">
+                            <Boxes className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <span>Minimum batch: {minBatch}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Sparkles className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <span>
+                              {isLetterhead
+                                ? '100 / 120 GSM Executive Bond'
+                                : isFlyer
+                                ? '130 / 170 GSM Gloss Art'
+                                : isEnvelope
+                                ? '100 GSM Royal Maplitho'
+                                : 'Die-cut shapes & 350 GSM Artboard'}
+                            </span>
+                          </div>
+                        </div>
                       </div>
+
+                      <Link
+                        to={targetUrl}
+                        className="w-full inline-flex items-center justify-center gap-2 text-xs font-bold bg-[#173424] hover:bg-[#122b1d] text-white py-3 px-4 rounded-xl transition-colors shadow-xs"
+                      >
+                        <span>Configure & Order</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
                     </div>
                   </div>
-
-                  {/* Card Body */}
-                  <div className="p-6 flex-1 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <h3 className="font-bold text-lg text-gray-900 group-hover:text-emerald-800 transition-colors">
-                          {product.name}
-                        </h3>
-                        <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-100 px-2 py-1 rounded shrink-0">
-                          From &#8377;{parseFloat(product.base_price).toFixed(2)}/card
-                        </span>
-                      </div>
-
-                      <p className="text-xs text-gray-500 leading-relaxed mb-4">
-                        Industrial offset & digital runs with custom die-cutting, UV finishes, and live tiered calculation.
-                      </p>
-
-                      <div className="space-y-1.5 text-[11px] text-gray-600 mb-6 bg-gray-50 p-3 rounded-lg border border-gray-100">
-                        <div className="flex items-center gap-2">
-                          <Boxes className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                          <span>Minimum batch: 1,000 units</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Sparkles className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                          <span>Die-cut shapes & specialty papers</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <Link
-                      to={`/visiting-cards/${product.slug}`}
-                      className="w-full inline-flex items-center justify-center gap-2 text-xs font-bold bg-[#173424] hover:bg-[#122b1d] text-white py-3 px-4 rounded-xl transition-colors shadow-xs"
-                    >
-                      <span>Configure & Order</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : (

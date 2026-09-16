@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Layers, ShoppingCart, LogIn, LogOut, UserCheck, Printer } from 'lucide-react';
+import { Layers, ShoppingCart, LogIn, LogOut, Printer, ChevronDown } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 
@@ -8,6 +8,7 @@ export default function Navbar() {
   const location = useLocation();
   const { customer, loading, logout } = useAuth();
   const { items, openDrawer } = useCart();
+  const [productsOpen, setProductsOpen] = useState(false);
 
   const isActive = (path: string) => {
     if (path === '/' && location.pathname === '/') return true;
@@ -39,7 +40,7 @@ export default function Navbar() {
         </Link>
 
         {/* Primary Navigation Links */}
-        <nav className="hidden md:flex items-center gap-8">
+        <nav className="hidden md:flex items-center gap-6 lg:gap-8">
           <Link
             to="/"
             className={`text-sm font-semibold transition-colors py-1 relative ${
@@ -50,16 +51,63 @@ export default function Navbar() {
           >
             Home
           </Link>
-          <Link
-            to="/visiting-cards"
-            className={`text-sm font-semibold transition-colors py-1 relative ${
-              isActive('/visiting-cards')
-                ? 'text-[#173424] border-b-2 border-[#173424]'
-                : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            Visiting Cards
-          </Link>
+
+          {/* Multi-Product Catalog Dropdown */}
+          <div className="relative" onMouseLeave={() => setProductsOpen(false)}>
+            <button
+              onClick={() => setProductsOpen(!productsOpen)}
+              onMouseEnter={() => setProductsOpen(true)}
+              className={`text-sm font-semibold transition-colors py-1 relative flex items-center gap-1 focus:outline-none ${
+                isActive('/visiting-cards') ||
+                isActive('/stationery') ||
+                isActive('/marketing') ||
+                isActive('/envelopes')
+                  ? 'text-[#173424] border-b-2 border-[#173424]'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <span>Catalog</span>
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+
+            {productsOpen && (
+              <div
+                className="absolute top-full left-0 mt-1 w-56 bg-white border border-gray-200 rounded-xl shadow-lg py-2 z-50 text-left"
+                onMouseEnter={() => setProductsOpen(true)}
+                onMouseLeave={() => setProductsOpen(false)}
+              >
+                <Link
+                  to="/visiting-cards"
+                  onClick={() => setProductsOpen(false)}
+                  className="block px-4 py-2 text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                >
+                  Visiting Cards (85x55mm)
+                </Link>
+                <Link
+                  to="/stationery/letterheads"
+                  onClick={() => setProductsOpen(false)}
+                  className="block px-4 py-2 text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                >
+                  Corporate Letterheads (A4)
+                </Link>
+                <Link
+                  to="/marketing/flyers"
+                  onClick={() => setProductsOpen(false)}
+                  className="block px-4 py-2 text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                >
+                  Marketing Flyers (A5)
+                </Link>
+                <Link
+                  to="/envelopes/dl"
+                  onClick={() => setProductsOpen(false)}
+                  className="block px-4 py-2 text-xs font-semibold text-gray-800 hover:bg-emerald-50 hover:text-emerald-900 transition-colors"
+                >
+                  Executive Envelopes (DL)
+                </Link>
+              </div>
+            )}
+          </div>
+
           <Link
             to="/about"
             className={`text-sm font-semibold transition-colors py-1 relative ${
@@ -80,6 +128,7 @@ export default function Navbar() {
           >
             Contact
           </Link>
+
           {customer?.role === 'ADMIN' && (
             <Link
               to="/admin/production"
@@ -98,71 +147,61 @@ export default function Navbar() {
         {/* Auth & Cart Actions */}
         <div className="flex items-center gap-3 sm:gap-4">
           {loading ? (
-            <div className="h-8 w-24 bg-gray-100 animate-pulse rounded-md"></div>
+            <div className="w-7 h-7 rounded-full bg-gray-200 animate-pulse" />
           ) : customer ? (
-            /* Logged-In State */
-            <div className="flex items-center gap-2 sm:gap-3">
-              {customer.role === 'ADMIN' && (
-                <Link
-                  to="/admin/production"
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-2.5 py-1.5 rounded-full transition-colors md:hidden"
-                  title="Heidelberg Production Queue"
-                >
-                  <Printer className="w-3.5 h-3.5 text-purple-600" />
-                  <span>Queue</span>
-                </Link>
-              )}
+            <div className="flex items-center gap-2.5">
               <Link
                 to="/account"
-                className="flex items-center gap-2 text-xs font-semibold text-gray-800 bg-emerald-50 hover:bg-emerald-100/70 border border-emerald-200/60 px-3 py-1.5 rounded-full transition-colors"
-                title={`Logged in as ${customer.email}`}
+                className="flex items-center gap-2 py-1 px-2.5 rounded-lg border border-gray-200 hover:border-emerald-600 bg-gray-50 transition-colors group"
+                title="Account Dashboard"
               >
-                <UserCheck className="w-3.5 h-3.5 text-emerald-700" />
-                <span className="max-w-[120px] sm:max-w-[160px] truncate">
+                <div className="w-6 h-6 rounded-full bg-emerald-700 text-white flex items-center justify-center text-xs font-bold uppercase">
+                  {customer.name ? customer.name.charAt(0) : customer.email.charAt(0)}
+                </div>
+                <span className="text-xs font-semibold text-gray-700 group-hover:text-emerald-900 max-w-[120px] truncate hidden sm:inline">
                   {customer.name || customer.email.split('@')[0]}
                 </span>
+                {customer.role === 'ADMIN' && (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-purple-100 text-purple-800 tracking-wider uppercase border border-purple-200">
+                    Admin
+                  </span>
+                )}
               </Link>
-
               <button
                 onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-rose-600 p-1.5 rounded-md hover:bg-gray-100 transition-colors"
-                title="Log Out"
+                className="p-2 text-gray-400 hover:text-rose-600 transition-colors rounded-lg hover:bg-rose-50"
+                title="Sign Out"
               >
                 <LogOut className="w-4 h-4" />
-                <span className="hidden sm:inline">Log out</span>
               </button>
             </div>
           ) : (
-            /* Logged-Out State */
             <div className="flex items-center gap-2">
               <Link
                 to="/login"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700 hover:text-[#173424] px-3 py-2 rounded-lg hover:bg-gray-100 transition-colors"
+                className="text-xs font-semibold text-gray-700 hover:text-gray-900 py-1.5 px-3 rounded-lg border border-gray-200 hover:border-gray-300 transition-colors flex items-center gap-1.5"
               >
-                <LogIn className="w-4 h-4 text-gray-500" />
-                <span>Log in</span>
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In</span>
               </Link>
               <Link
                 to="/signup"
-                className="hidden sm:inline-flex text-xs font-semibold bg-[#173424] hover:bg-[#122b1d] text-white px-3.5 py-2 rounded-lg transition-colors shadow-xs"
+                className="text-xs font-semibold text-white bg-[#173424] hover:bg-[#122b1d] py-1.5 px-3 rounded-lg shadow-xs transition-colors hidden sm:inline"
               >
-                Sign Up
+                Register
               </Link>
             </div>
           )}
 
-          {/* Cart Icon with Live Badge & Drawer Trigger */}
-          <div className="h-5 w-px bg-gray-200 mx-1 hidden sm:block"></div>
+          {/* Cart Drawer Trigger */}
           <button
-            type="button"
             onClick={openDrawer}
-            className="text-gray-600 hover:text-[#173424] p-2 rounded-lg hover:bg-gray-100 transition-colors relative"
-            title={`Production Cart (${items.length} ${items.length === 1 ? 'item' : 'items'})`}
-            aria-label="Open Shopping Cart"
+            className="p-2 text-gray-600 hover:text-gray-900 relative rounded-lg hover:bg-gray-100 transition-colors focus:outline-none"
+            aria-label="View Cart"
           >
-            <ShoppingCart className="w-5 h-5" />
+            <ShoppingCart className="w-5 h-5 text-gray-700" />
             {items.length > 0 && (
-              <span className="absolute -top-1 -right-1 bg-emerald-700 text-white text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center ring-2 ring-white">
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center animate-in fade-in zoom-in">
                 {items.length}
               </span>
             )}

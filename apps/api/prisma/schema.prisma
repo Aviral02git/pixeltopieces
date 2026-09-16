@@ -9,6 +9,12 @@ datasource db {
 
 enum ProductCategory {
   visiting_cards
+  stationery_letterheads
+  stationery
+  marketing_flyers
+  marketing
+  envelopes
+  packaging_labels
 }
 
 enum VariantAxis {
@@ -16,11 +22,13 @@ enum VariantAxis {
   paper
   finish
   specialty
+  gsm
 }
 
 enum OrderStatus {
   PENDING_PAYMENT
   PAID
+  PAYMENT_FAILED
   PREFLIGHT_PENDING
   PRODUCTION_QUEUED
   PLATE_MAKING
@@ -32,13 +40,19 @@ enum OrderStatus {
 }
 
 model Product {
-  id         String          @id @default(uuid()) @db.Uuid
-  category   ProductCategory
-  name       String
-  slug       String          @unique
-  base_price Decimal         @db.Decimal(10, 2)
-  active     Boolean         @default(true)
-  spec       Json
+  id            String                 @id @default(uuid()) @db.Uuid
+  sku           String?                @unique
+  category      ProductCategory
+  name          String
+  slug          String                 @unique
+  base_price    Decimal                @db.Decimal(10, 2)
+  trimWidthMm   Float?                 @map("trim_width_mm")
+  trimHeightMm  Float?                 @map("trim_height_mm")
+  bleedMm       Float?                 @default(3) @map("bleed_mm")
+  defaultDpi    Int?                   @default(300) @map("default_dpi")
+  pricingMatrix Json?                  @map("pricing_matrix")
+  active        Boolean                @default(true)
+  spec          Json
 
   variants      ProductVariantOption[]
   quantityTiers QuantityTier[]
@@ -86,30 +100,32 @@ model Customer {
 }
 
 model Order {
-  id             String       @id @default(uuid()) @db.Uuid
-  orderNumber    String       @unique @map("order_number")
-  customerId     String?      @map("customer_id") @db.Uuid
-  customerEmail  String       @map("customer_email")
-  customerName   String       @map("customer_name")
-  customerPhone  String       @map("customer_phone")
-  status         OrderStatus  @default(PENDING_PAYMENT)
-  subtotal       Decimal      @db.Decimal(10, 2)
-  shippingFee    Decimal      @map("shipping_fee") @db.Decimal(10, 2)
-  taxAmount      Decimal      @map("tax_amount") @db.Decimal(10, 2)
-  grandTotal     Decimal      @map("grand_total") @db.Decimal(10, 2)
-  shippingMethod String       @map("shipping_method")
-  paymentMethod  String       @default("SIMULATED_PAYMENT") @map("payment_method")
-  paymentId      String?      @map("payment_id")
-  trackingNumber String?      @map("tracking_number")
-  carrier        String?      @map("carrier")
-  shippedAt      DateTime?    @map("shipped_at")
-  createdAt      DateTime     @default(now()) @map("created_at")
-  updatedAt      DateTime     @updatedAt @map("updated_at")
+  id               String       @id @default(uuid()) @db.Uuid
+  orderNumber      String       @unique @map("order_number")
+  customerId       String?      @map("customer_id") @db.Uuid
+  customerEmail    String       @map("customer_email")
+  customerName     String       @map("customer_name")
+  customerPhone    String       @map("customer_phone")
+  status           OrderStatus  @default(PENDING_PAYMENT)
+  subtotal         Decimal      @db.Decimal(10, 2)
+  shippingFee      Decimal      @map("shipping_fee") @db.Decimal(10, 2)
+  taxAmount        Decimal      @map("tax_amount") @db.Decimal(10, 2)
+  grandTotal       Decimal      @map("grand_total") @db.Decimal(10, 2)
+  shippingMethod   String       @map("shipping_method")
+  paymentMethod    String       @default("SIMULATED_PAYMENT") @map("payment_method")
+  paymentId        String?      @map("payment_id")
+  gatewayOrderId   String?      @map("gateway_order_id")
+  paymentSignature String?      @map("payment_signature")
+  trackingNumber   String?      @map("tracking_number")
+  carrier          String?      @map("carrier")
+  shippedAt        DateTime?    @map("shipped_at")
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
 
-  customer       Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  items          OrderItem[]
-  address        OrderAddress?
-  statusHistory  OrderStatusHistory[]
+  customer         Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items            OrderItem[]
+  address          OrderAddress?
+  statusHistory    OrderStatusHistory[]
 
   @@map("orders")
 }
@@ -119,6 +135,7 @@ model OrderItem {
   orderId         String   @map("order_id") @db.Uuid
   productId       String   @map("product_id")
   productName     String   @map("product_name")
+  sku             String?
   quantity        Int
   unitPrice       Decimal  @map("unit_price") @db.Decimal(10, 2)
   totalPrice      Decimal  @map("total_price") @db.Decimal(10, 2)

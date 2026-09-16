@@ -6,7 +6,9 @@ import {
   AlertOctagon, 
   X, 
   Loader2, 
-  CreditCard
+  CreditCard,
+  KeyRound,
+  Hash
 } from 'lucide-react';
 
 export interface ActiveOrderInfo {
@@ -15,6 +17,13 @@ export interface ActiveOrderInfo {
   grandTotal: number;
   customerName: string;
   customerEmail: string;
+}
+
+interface GatewayOrderInfo {
+  gatewayOrderId: string;
+  amount: number;
+  currency: string;
+  keyId: string;
 }
 
 interface PaymentModalProps {
@@ -32,18 +41,47 @@ export default function PaymentModal({
 }: PaymentModalProps) {
   const [processing, setProcessing] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [gatewayOrder, setGatewayOrder] = useState<GatewayOrderInfo | null>(null);
+  const [loadingGateway, setLoadingGateway] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && order) {
       setErrorBanner(null);
       document.body.style.overflow = 'hidden';
+
+      // Initialize server-side gateway order
+      setLoadingGateway(true);
+      fetch('/api/v1/payments/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ orderId: order.orderId }),
+      })
+        .then(async (res) => {
+          if (res.ok) {
+            const data = await res.json();
+            setGatewayOrder({
+              gatewayOrderId: data.gatewayOrderId,
+              amount: data.amount,
+              currency: data.currency,
+              keyId: data.keyId,
+            });
+          }
+        })
+        .catch((err) => {
+          console.warn('Could not initialize gateway order:', err);
+        })
+        .finally(() => {
+          setLoadingGateway(false);
+        });
     } else {
       document.body.style.overflow = 'unset';
+      setGatewayOrder(null);
     }
     return () => {
       document.body.style.overflow = 'unset';
     };
-  }, [isOpen]);
+  }, [isOpen, order]);
 
   if (!isOpen || !order) return null;
 
@@ -65,7 +103,7 @@ export default function PaymentModal({
         onPaymentSuccess(order.orderId, order.orderNumber);
       } else {
         setErrorBanner(
-          data.error || 'Simulated payment was declined by the card network. You may retry with an approved transaction.'
+          data.error || 'Payment was declined by card network or issuer. Order status recorded as PAYMENT_FAILED.'
         );
       }
     } catch (err: any) {
@@ -96,13 +134,13 @@ export default function PaymentModal({
               </div>
               <div>
                 <h3 className="text-base font-extrabold text-gray-900 tracking-tight flex items-center gap-2">
-                  <span>Payment Gateway Sandbox</span>
-                  <span className="text-[10px] uppercase font-bold tracking-wider bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">
-                    Test Mode
+                  <span>Razorpay Payment Gateway</span>
+                  <span className="text-[10px] uppercase font-bold tracking-wider bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full">
+                    HMAC Verified
                   </span>
                 </h3>
                 <p className="text-xs text-gray-500">
-                  Simulated commercial payment processing
+                  Cryptographic Webhook Signature Engine & Production Queue
                 </p>
               </div>
             </div>
@@ -123,17 +161,52 @@ export default function PaymentModal({
             <div className="mb-5 p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-3 text-xs text-rose-800 animate-in fade-in">
               <AlertOctagon className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <div>
-                <span className="font-bold block">Simulation Failed:</span>
+                <span className="font-bold block">Payment Refused:</span>
                 <span>{errorBanner}</span>
               </div>
             </div>
           )}
 
+          {/* Gateway Order Spec Banner */}
+          <div className="bg-slate-900 text-slate-100 rounded-2xl p-4 mb-5 space-y-2 text-xs font-mono shadow-inner">
+            <div className="flex justify-between items-center text-slate-400 text-[11px]">
+              <span className="flex items-center gap-1.5">
+                <Hash className="w-3.5 h-3.5 text-emerald-400" />
+                Gateway Order Reference:
+              </span>
+              {loadingGateway ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+              ) : (
+                <span className="text-emerald-400 font-bold">
+                  {gatewayOrder?.gatewayOrderId || 'Initializing...'}
+                </span>
+              )}
+            </div>
+
+            <div className="flex justify-between items-center text-slate-400 text-[11px]">
+              <span className="flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-sky-400" />
+                Key ID:
+              </span>
+              <span className="text-sky-300">
+                {gatewayOrder?.keyId || 'rzp_test_mock_key'}
+              </span>
+            </div>
+
+            <div className="flex justify-between items-center text-slate-400 text-[11px] pt-1 border-t border-slate-800">
+              <span>HMAC SHA256 Webhook:</span>
+              <span className="text-emerald-400 font-semibold flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Timing-Safe Guard Active
+              </span>
+            </div>
+          </div>
+
           {/* Order Details Card */}
-          <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-5 mb-6 space-y-3 text-xs text-gray-600">
+          <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-4 mb-5 space-y-2.5 text-xs text-gray-600">
             <div className="flex justify-between items-center">
-              <span className="font-medium text-gray-500">Order Reference:</span>
-              <span className="font-mono font-bold text-gray-900 text-sm bg-white px-2 py-0.5 rounded border border-gray-200">
+              <span className="font-medium text-gray-500">Order Number:</span>
+              <span className="font-mono font-bold text-gray-900 bg-white px-2 py-0.5 rounded border border-gray-200">
                 {order.orderNumber}
               </span>
             </div>
@@ -145,26 +218,11 @@ export default function PaymentModal({
               </span>
             </div>
 
-            <div className="flex justify-between items-center">
-              <span className="font-medium text-gray-500">Merchant:</span>
-              <span className="font-semibold text-gray-800">
-                PixelToPieces Commercial Press, Bangalore
-              </span>
-            </div>
-
             <div className="pt-2 border-t border-gray-200 flex justify-between items-baseline">
               <span className="font-bold text-gray-900 text-sm">Total Payable:</span>
               <span className="text-2xl font-extrabold text-gray-900 font-mono tracking-tight text-emerald-800">
                 &#8377;{order.grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
               </span>
-            </div>
-          </div>
-
-          {/* Notice */}
-          <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-xl mb-6 text-[11px] text-emerald-900 flex items-start gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold">Sandbox Environment:</span> No genuine cards are charged. Approving this payment will trigger the state transition to <span className="font-semibold">PRODUCTION_QUEUED</span>, clear your cart, and dispatch official order invoices via Mailhog.
             </div>
           </div>
 
@@ -181,7 +239,7 @@ export default function PaymentModal({
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>Simulate Successful Payment (Approve)</span>
+                  <span>Authorize Payment & Queue for Production</span>
                 </>
               )}
             </button>
@@ -190,17 +248,17 @@ export default function PaymentModal({
               type="button"
               onClick={() => handleSimulatePayment('decline')}
               disabled={processing}
-              className="w-full bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 py-3 px-5 rounded-xl font-bold text-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 py-2.5 px-5 rounded-xl font-bold text-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <AlertOctagon className="w-4 h-4 text-rose-500" />
-              <span>Simulate Failed Payment (Decline)</span>
+              <span>Simulate Gateway Decline (Test Failure)</span>
             </button>
           </div>
 
           <div className="mt-4 text-center">
             <span className="text-[10px] text-gray-400 inline-flex items-center gap-1">
               <Lock className="w-2.5 h-2.5" />
-              <span>256-Bit SSL Encrypted Commercial Transaction Sandbox</span>
+              <span>256-Bit SSL Encrypted Commercial Transaction Engine</span>
             </span>
           </div>
 

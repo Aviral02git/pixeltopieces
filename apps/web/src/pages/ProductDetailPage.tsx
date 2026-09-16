@@ -1,5 +1,5 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useParams, useLocation, Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { 
   Layers, 
@@ -12,7 +12,9 @@ import {
   Sparkles, 
   Loader2, 
   ShoppingCart, 
-  Check
+  Check,
+  Mail,
+  Printer
 } from 'lucide-react';
 
 interface VariantOption {
@@ -33,16 +35,23 @@ interface QuantityTier {
 
 interface ProductDetail {
   id: string;
+  sku?: string | null;
   category: string;
   name: string;
   slug: string;
   base_price: string;
+  trimWidthMm?: number | null;
+  trimHeightMm?: number | null;
+  bleedMm?: number | null;
+  defaultDpi?: number | null;
   active: boolean;
   spec: {
     dpi?: number;
     bleed_mm?: string | number;
     trim_size_mm?: string;
     safety_margin_mm?: string | number;
+    substrate?: string;
+    finishes?: string[];
   };
   variants: VariantOption[];
   quantityTiers: QuantityTier[];
@@ -56,7 +65,16 @@ interface CalculationResult {
 
 export default function ProductDetailPage() {
   const { slug: routeSlug } = useParams<{ slug: string }>();
-  const slug = routeSlug || 'visiting-cards';
+  const location = useLocation();
+
+  // Resolve slug dynamically across friendly routes (/stationery/letterheads, /marketing/flyers, /envelopes/dl)
+  let slug = routeSlug;
+  if (!slug) {
+    if (location.pathname.includes('letterhead')) slug = 'letterheads-a4';
+    else if (location.pathname.includes('flyer')) slug = 'flyers-a5';
+    else if (location.pathname.includes('envelope')) slug = 'envelopes-dl';
+    else slug = 'visiting-cards';
+  }
 
   const [product, setProduct] = useState<ProductDetail | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -103,12 +121,12 @@ export default function ProductDetailPage() {
           });
           setSelectedOptions(defaults);
 
-          // Initialize quantity
+          // Initialize quantity based on product base tiers
           const baseTiers = data.quantityTiers.filter((t) => t.variant_option_id === null);
           if (baseTiers.length > 0) {
             setQuantity(baseTiers[0].min_quantity);
           } else {
-            setQuantity(1000);
+            setQuantity(data.sku === 'VISITING_CARD' ? 1000 : 500);
           }
         }
       } catch (err: any) {
@@ -260,6 +278,17 @@ export default function ProductDetailPage() {
       ).sort((a, b) => a - b)
     : [1000, 2000];
 
+  const minMoq = availableQuantities[0] || (product?.sku === 'VISITING_CARD' ? 1000 : 500);
+  const step = minMoq >= 1000 ? 1000 : 500;
+
+  const unitLabel = product?.sku === 'VISITING_CARD'
+    ? 'card'
+    : product?.sku === 'LETTERHEAD_A4'
+    ? 'sheet'
+    : product?.sku === 'ENVELOPE_DL'
+    ? 'env'
+    : 'unit';
+
   if (loading) {
     return (
       <div className="max-w-7xl mx-auto py-16 px-4 sm:px-6 lg:px-8">
@@ -289,7 +318,7 @@ export default function ProductDetailPage() {
             className="inline-flex items-center gap-2 text-xs font-bold bg-[#173424] text-white px-4 py-2.5 rounded-lg"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Return to Visiting Cards</span>
+            <span>Return to Catalog</span>
           </Link>
         </div>
       </div>
@@ -298,6 +327,13 @@ export default function ProductDetailPage() {
 
   const isSquare = selectedOptions['shape'] === 'square';
   const isRounded = selectedOptions['shape'] === 'rounded';
+  const isLetterhead = product.sku === 'LETTERHEAD_A4' || product.category === 'stationery_letterheads';
+  const isFlyer = product.sku === 'FLYER_A5' || product.category === 'marketing_flyers';
+  const isEnvelope = product.sku === 'ENVELOPE_DL' || product.category === 'envelopes';
+
+  const trimText = product.trimWidthMm && product.trimHeightMm
+    ? `${product.trimWidthMm} × ${product.trimHeightMm} mm`
+    : product.spec?.trim_size_mm || '85 × 55 mm';
 
   return (
     <div className="py-10 bg-gray-50 min-h-full">
@@ -308,8 +344,8 @@ export default function ProductDetailPage() {
             Home
           </Link>
           <span>/</span>
-          <Link to="/visiting-cards" className="hover:text-gray-900 transition-colors">
-            Visiting Cards
+          <Link to={`/category/${product.category}`} className="hover:text-gray-900 transition-colors capitalize">
+            {product.category.replace(/_/g, ' ')}
           </Link>
           <span>/</span>
           <span className="font-semibold text-gray-800">{product.name}</span>
@@ -335,43 +371,106 @@ export default function ProductDetailPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           {/* ================= LEFT COLUMN: SPECS & VISUAL PREVIEW ================= */}
           <div className="lg:col-span-5 space-y-6">
-            {/* Visual Die-Cut Card Preview */}
+            {/* Visual Die-Cut / Substrate Preview */}
             <div className="bg-white rounded-2xl border border-gray-200 p-8 shadow-xs overflow-hidden">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Real-Time Die-Cut Geometry</span>
+                  <span>Real-Time Dimension Geometry</span>
                 </span>
                 <span className="text-[11px] font-mono text-gray-400">
-                  {isSquare ? '65 × 65 mm' : '89 × 51 mm (3.5 × 2")'}
+                  {trimText} (+3mm bleed)
                 </span>
               </div>
 
-              {/* Dynamic Interactive Card Graphic */}
-              <div className="bg-gradient-to-br from-gray-900 via-[#173424] to-[#0f2318] p-10 rounded-xl flex items-center justify-center min-h-[260px] relative">
-                <div
-                  className={`bg-white/10 backdrop-blur-md border border-white/20 text-white p-5 flex flex-col justify-between shadow-2xl transition-all duration-300 ${
-                    isSquare
-                      ? 'w-48 h-48 rounded-lg'
-                      : isRounded
-                      ? 'w-64 h-36 rounded-2xl'
-                      : 'w-64 h-36 rounded-sm'
-                  }`}
-                >
-                  <div className="flex justify-between items-center">
-                    <span className="text-[10px] font-mono tracking-widest text-emerald-300 uppercase">
-                      {isRounded ? '6mm Radius' : isSquare ? '1:1 Square' : 'Guillotine Cut'}
-                    </span>
-                    <Layers className="w-4 h-4 text-emerald-400" />
+              {/* Dynamic Interactive Card / Sheet Graphic */}
+              <div className="bg-gradient-to-br from-gray-900 via-[#173424] to-[#0f2318] p-8 rounded-xl flex items-center justify-center min-h-[280px] relative">
+                {isLetterhead ? (
+                  // A4 Letterhead Aspect Ratio (Portrait 210x297mm)
+                  <div className="w-48 h-64 bg-white/10 backdrop-blur-md border border-white/20 text-white p-5 rounded-sm flex flex-col justify-between shadow-2xl transition-all duration-300">
+                    <div className="flex justify-between items-center border-b border-white/20 pb-2">
+                      <span className="text-[9px] font-mono tracking-widest text-emerald-300 uppercase">
+                        ISO A4 &bull; 210×297 mm
+                      </span>
+                      <FileText className="w-4 h-4 text-emerald-400" />
+                    </div>
+                    <div className="space-y-1.5 py-4 opacity-40">
+                      <div className="h-1.5 w-3/4 bg-white rounded"></div>
+                      <div className="h-1.5 w-full bg-white rounded"></div>
+                      <div className="h-1.5 w-5/6 bg-white rounded"></div>
+                    </div>
+                    <div>
+                      <p className="text-xs font-extrabold tracking-tight truncate">{product.name}</p>
+                      <p className="text-[10px] text-emerald-100/70">
+                        {selectedOptions['paper'] ? selectedOptions['paper'].toUpperCase() : '100 GSM'} &bull; Laser-Safe
+                      </p>
+                    </div>
                   </div>
+                ) : isFlyer ? (
+                  // A5 Flyer Aspect Ratio (Portrait 148x210mm)
+                  <div className="w-44 h-60 bg-white/10 backdrop-blur-md border border-white/20 text-white p-5 rounded-sm flex flex-col justify-between shadow-2xl transition-all duration-300">
+                    <div className="flex justify-between items-center border-b border-white/20 pb-2">
+                      <span className="text-[9px] font-mono tracking-widest text-amber-300 uppercase">
+                        Half A4 &bull; 148×210 mm
+                      </span>
+                      <Printer className="w-4 h-4 text-amber-400" />
+                    </div>
+                    <div className="text-center py-6">
+                      <span className="text-xs font-black tracking-wider text-amber-200 uppercase block">Full Bleed CMYK</span>
+                      <span className="text-[9px] text-white/60">Offset Lithography</span>
+                    </div>
+                    <div>
+                      <p className="text-xs font-extrabold tracking-tight truncate">{product.name}</p>
+                      <p className="text-[10px] text-amber-100/70">
+                        {selectedOptions['paper'] ? selectedOptions['paper'].toUpperCase() : '130 GSM'} Art Paper
+                      </p>
+                    </div>
+                  </div>
+                ) : isEnvelope ? (
+                  // DL Envelope Aspect Ratio (Landscape 110x220mm)
+                  <div className="w-72 h-36 bg-white/10 backdrop-blur-md border border-white/20 text-white p-4 rounded-sm flex flex-col justify-between shadow-2xl transition-all duration-300">
+                    <div className="flex justify-between items-center">
+                      <span className="text-[9px] font-mono tracking-widest text-emerald-300 uppercase">
+                        DL Wallet &bull; 110×220 mm
+                      </span>
+                      <Mail className="w-4 h-4 text-emerald-400" />
+                    </div>
+                    <div className="border border-dashed border-white/30 rounded p-2 text-right self-end w-28">
+                      <span className="text-[8px] text-white/50 block">Peel &amp; Seal Flap</span>
+                    </div>
+                    <div>
+                      <p className="text-xs font-extrabold tracking-tight truncate">{product.name}</p>
+                      <p className="text-[10px] text-emerald-100/70">
+                        100 GSM Maplitho &bull; {selectedOptions['shape'] === 'window' ? 'Window Envelope' : 'Standard'}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  // Visiting Cards (85x55mm) with dynamic shape corners
+                  <div
+                    className={`bg-white/10 backdrop-blur-md border border-white/20 text-white p-5 flex flex-col justify-between shadow-2xl transition-all duration-300 ${
+                      isSquare
+                        ? 'w-48 h-48 rounded-lg'
+                        : isRounded
+                        ? 'w-64 h-36 rounded-2xl'
+                        : 'w-64 h-36 rounded-sm'
+                    }`}
+                  >
+                    <div className="flex justify-between items-center">
+                      <span className="text-[10px] font-mono tracking-widest text-emerald-300 uppercase">
+                        {isRounded ? '6mm Radius' : isSquare ? '1:1 Square' : 'Guillotine Cut'}
+                      </span>
+                      <Layers className="w-4 h-4 text-emerald-400" />
+                    </div>
 
-                  <div>
-                    <p className="text-sm font-extrabold tracking-tight truncate">{product.name}</p>
-                    <p className="text-[10px] text-emerald-100/70">
-                      {selectedOptions['shape'] ? selectedOptions['shape'].toUpperCase() : 'STANDARD'} &bull; 350 GSM
-                    </p>
+                    <div>
+                      <p className="text-sm font-extrabold tracking-tight truncate">{product.name}</p>
+                      <p className="text-[10px] text-emerald-100/70">
+                        {selectedOptions['shape'] ? selectedOptions['shape'].toUpperCase() : 'STANDARD'} &bull; 350 GSM Artboard
+                      </p>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             </div>
 
@@ -385,24 +484,31 @@ export default function ProductDetailPage() {
               <div className="grid grid-cols-2 gap-3 text-xs mb-4">
                 <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
                   <span className="text-gray-400 block text-[10px] uppercase font-bold">Trim Size</span>
-                  <span className="font-bold text-gray-800">{product.spec.trim_size_mm || '89x51 mm'}</span>
+                  <span className="font-bold text-gray-800">{trimText}</span>
                 </div>
                 <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
                   <span className="text-gray-400 block text-[10px] uppercase font-bold">Bleed Margin</span>
-                  <span className="font-bold text-gray-800">{product.spec.bleed_mm || '3'} mm per edge</span>
+                  <span className="font-bold text-gray-800">{product.bleedMm || product.spec?.bleed_mm || 3} mm per edge</span>
                 </div>
                 <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
                   <span className="text-gray-400 block text-[10px] uppercase font-bold">Safety Margin</span>
-                  <span className="font-bold text-gray-800">{product.spec.safety_margin_mm || '3'} mm inward</span>
+                  <span className="font-bold text-gray-800">{product.spec?.safety_margin_mm || 3} mm inward</span>
                 </div>
                 <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
                   <span className="text-gray-400 block text-[10px] uppercase font-bold">Color / Resolution</span>
-                  <span className="font-bold text-gray-800">CMYK &bull; {product.spec.dpi || 300} DPI</span>
+                  <span className="font-bold text-gray-800">CMYK &bull; {product.defaultDpi || product.spec?.dpi || 300} DPI</span>
                 </div>
               </div>
 
+              {product.spec?.substrate && (
+                <div className="mb-3 text-[11px] text-gray-600 bg-gray-50 p-3 rounded-lg border border-gray-100">
+                  <strong className="text-gray-800 block mb-0.5">Substrate Stock:</strong>
+                  {product.spec.substrate}
+                </div>
+              )}
+
               <div className="text-[11px] text-gray-500 bg-emerald-50/60 border border-emerald-100 p-3 rounded-lg">
-                <strong>Pre-flight Note:</strong> Please ensure critical text and logos remain within the 3mm inner safe zone to avoid trimming displacement during hydraulic die-cutting.
+                <strong>Pre-flight Note:</strong> Please ensure critical text and logos remain within the safety zone to avoid trimming displacement during hydraulic die-cutting.
               </div>
             </div>
           </div>
@@ -416,7 +522,7 @@ export default function ProductDetailPage() {
                   Wholesale Tier Matrix
                 </span>
                 <span className="text-xs font-semibold text-gray-400">
-                  SKU: {product.slug}
+                  SKU: {product.sku || product.slug}
                 </span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight mb-2">
@@ -479,11 +585,11 @@ export default function ProductDetailPage() {
                 );
               })}
 
-              {/* Quantity Selector: Minimum 1000, Multiples of 1000 */}
+              {/* Quantity Selector: Adapts to Product MOQ & Multiples */}
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <label className="text-xs font-bold uppercase tracking-wider text-gray-700" htmlFor="quantity-select">
-                    Quantity (Min. 1,000 &bull; Multiples of 1,000)
+                    Quantity (Min. {minMoq.toLocaleString()} &bull; Multiples of {step.toLocaleString()})
                   </label>
                   <span className="text-[11px] text-emerald-700 font-semibold">
                     Higher volume = lower unit cost
@@ -508,15 +614,15 @@ export default function ProductDetailPage() {
                   ))}
                 </div>
 
-                {/* Stepper with strict 1000 increment rules */}
+                {/* Stepper with strict increment rules */}
                 <div className="flex items-center gap-3">
                   <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden bg-white">
                     <button
                       type="button"
-                      disabled={quantity <= 1000}
-                      onClick={() => setQuantity((q) => Math.max(1000, q - 1000))}
+                      disabled={quantity <= minMoq}
+                      onClick={() => setQuantity((q) => Math.max(minMoq, q - step))}
                       className="px-3.5 py-2 text-sm font-bold text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
-                      aria-label="Decrease quantity by 1000"
+                      aria-label={`Decrease quantity by ${step}`}
                     >
                       -
                     </button>
@@ -525,15 +631,15 @@ export default function ProductDetailPage() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setQuantity((q) => q + 1000)}
+                      onClick={() => setQuantity((q) => q + step)}
                       className="px-3.5 py-2 text-sm font-bold text-gray-600 hover:bg-gray-100 transition-colors"
-                      aria-label="Increase quantity by 1000"
+                      aria-label={`Increase quantity by ${step}`}
                     >
                       +
                     </button>
                   </div>
                   <span className="text-[11px] text-gray-400">
-                    Step: &plusmn;1,000 units
+                    Step: &plusmn;{step.toLocaleString()} units
                   </span>
                 </div>
               </div>
@@ -545,7 +651,7 @@ export default function ProductDetailPage() {
                 Upload Print-Ready Artwork (PDF, PNG, JPG, TIFF)
               </h3>
               <p className="text-xs text-gray-500 mb-4">
-                Attach your high-resolution CMYK design. Max file size: 30MB.
+                Attach your high-resolution CMYK design for {product.name}. Max file size: 30MB.
               </p>
 
               {uploadError && (
@@ -641,7 +747,7 @@ export default function ProductDetailPage() {
                     </span>
                     <span className="text-xs font-semibold text-emerald-700">
                       {calcResult && (
-                        <>(₹{calcResult.unit_price.toFixed(2)} / card)</>
+                        <>(₹{calcResult.unit_price.toFixed(2)} / {unitLabel})</>
                       )}
                     </span>
                   </div>
@@ -663,7 +769,7 @@ export default function ProductDetailPage() {
                   <div className="flex justify-between">
                     <span>Base Tier ({quantity.toLocaleString()} units):</span>
                     <span className="font-mono font-medium text-gray-800">
-                      ₹{calcResult.breakdown.base_tier?.toFixed(2)}/card
+                      ₹{calcResult.breakdown.base_tier?.toFixed(2)}/{unitLabel}
                     </span>
                   </div>
                   {Object.entries(calcResult.breakdown)
@@ -672,7 +778,7 @@ export default function ProductDetailPage() {
                       <div key={k} className="flex justify-between text-gray-500">
                         <span className="capitalize">{k.replace(/_/g, ' ')}:</span>
                         <span className="font-mono text-gray-700">
-                          {v > 0 ? `+₹${v.toFixed(2)}/card` : '₹0.00'}
+                          {v > 0 ? `+₹${v.toFixed(2)}/${unitLabel}` : '₹0.00'}
                         </span>
                       </div>
                     ))}
@@ -687,7 +793,7 @@ export default function ProductDetailPage() {
                 className="w-full bg-[#173424] hover:bg-[#122b1d] text-white py-4 px-6 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2.5 shadow-lg shadow-emerald-950/20 hover:-translate-y-0.5 disabled:opacity-50"
               >
                 <ShoppingCart className="w-4 h-4 text-emerald-400" />
-                <span>Add to Production Cart &bull; &#8377;{calcResult ? calcResult.total.toLocaleString() : (Number(product.base_price) * quantity).toLocaleString()}</span>
+                <span>Add to Production Cart &bull; &#8377;{calcResult ? calcResult.total.toLocaleString(undefined, { minimumFractionDigits: 2 }) : (Number(product.base_price) * quantity).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
               </button>
             </div>
           </div>

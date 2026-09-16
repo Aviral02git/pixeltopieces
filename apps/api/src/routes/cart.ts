@@ -126,10 +126,6 @@ export async function calculateItemPrice(
   total: number;
   priceBreakdown: Record<string, number>;
 }> {
-  if (quantity < 1000 || quantity % 1000 !== 0) {
-    throw new Error('INVALID_QUANTITY: Quantity must be at least 1,000 and in multiples of 1,000');
-  }
-
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(productIdOrSlug);
 
   const product = await prisma.product.findFirst({
@@ -147,6 +143,13 @@ export async function calculateItemPrice(
   const baseTiers = product.quantityTiers.filter((t) => t.variant_option_id === null);
   if (baseTiers.length === 0) {
     throw new Error('NO_PRICING_TIERS_CONFIGURED');
+  }
+
+  const minAllowed = Math.min(...baseTiers.map((t) => t.min_quantity));
+  const step = minAllowed >= 1000 ? 1000 : 500;
+
+  if (quantity < minAllowed || quantity % step !== 0) {
+    throw new Error(`INVALID_QUANTITY: Quantity must be at least ${minAllowed} and in multiples of ${step}`);
   }
 
   const sortedTiers = [...baseTiers].sort((a, b) => b.min_quantity - a.min_quantity);
@@ -267,8 +270,8 @@ const addItemSchema = z.object({
   quantity: z
     .number()
     .int('quantity must be an integer')
-    .min(1000, 'Minimum quantity is 1,000')
-    .refine((q) => q % 1000 === 0, { message: 'Quantity must be in multiples of 1,000' }),
+    .min(500, 'Minimum quantity is 500')
+    .refine((q) => q % 500 === 0, { message: 'Quantity must be in multiples of 500' }),
   options: z.record(z.string(), z.string()).optional().default({}),
   artworkFileId: z.string().min(1, 'artworkFileId is required'),
 });
@@ -356,8 +359,8 @@ const updateItemSchema = z.object({
   quantity: z
     .number()
     .int('quantity must be an integer')
-    .min(1000, 'Minimum quantity is 1,000')
-    .refine((q) => q % 1000 === 0, { message: 'Quantity must be in multiples of 1,000' }),
+    .min(500, 'Minimum quantity is 500')
+    .refine((q) => q % 500 === 0, { message: 'Quantity must be in multiples of 500' }),
 });
 
 router.patch('/items/:itemId', async (req: Request, res: Response): Promise<void> => {

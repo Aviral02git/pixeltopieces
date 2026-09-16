@@ -31,6 +31,13 @@ export default function App() {
                 <Route path="/category/:category" element={<CategoryPage />} />
                 <Route path="/visiting-cards/:slug" element={<ProductDetailPage />} />
                 <Route path="/category/:category/:slug" element={<ProductDetailPage />} />
+                
+                {/* Sprint 5 Multi-Product Catalog Routes */}
+                <Route path="/stationery/letterheads" element={<ProductDetailPage />} />
+                <Route path="/marketing/flyers" element={<ProductDetailPage />} />
+                <Route path="/envelopes/dl" element={<ProductDetailPage />} />
+                <Route path="/:category/:slug" element={<ProductDetailPage />} />
+
                 <Route path="/cart" element={<CartPage />} />
                 <Route path="/checkout" element={<CheckoutPage />} />
                 <Route path="/order-confirmed/:orderId" element={<OrderConfirmedPage />} />
@@ -50,7 +57,7 @@ export default function App() {
                       Pixel<span className="text-emerald-700">To</span>Pieces
                     </div>
                     <p className="text-gray-500 text-xs leading-relaxed">
-                      Commercial Heidelberg offset printing facility in Bangalore. High-volume business cards, precision trim, and automated proofing.
+                      Commercial Heidelberg offset printing facility in Bangalore. High-volume visiting cards, letterheads, flyers, envelopes, and automated CTP proofing.
                     </p>
                   </div>
                   <div>
@@ -59,6 +66,21 @@ export default function App() {
                       <li>
                         <Link to="/visiting-cards" className="text-gray-600 hover:text-gray-900 transition-colors">
                           Visiting Cards
+                        </Link>
+                      </li>
+                      <li>
+                        <Link to="/stationery/letterheads" className="text-gray-600 hover:text-gray-900 transition-colors">
+                          Corporate Letterheads (A4)
+                        </Link>
+                      </li>
+                      <li>
+                        <Link to="/marketing/flyers" className="text-gray-600 hover:text-gray-900 transition-colors">
+                          Marketing Flyers (A5)
+                        </Link>
+                      </li>
+                      <li>
+                        <Link to="/envelopes/dl" className="text-gray-600 hover:text-gray-900 transition-colors">
+                          Executive Envelopes (DL)
                         </Link>
                       </li>
                       <li>

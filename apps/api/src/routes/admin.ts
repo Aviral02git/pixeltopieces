@@ -4,6 +4,8 @@ import { PrismaClient, OrderStatus } from '@prisma/client';
 import { adminAuth } from '../middleware/adminAuth';
 import { OrderStateMachine } from '../services/OrderStateMachine';
 import { MailhogEmailAdapter } from '../infrastructure/adapters/MailhogEmailAdapter';
+import { impositionService, ImpositionCandidateItem, SheetProfileType } from '../services/ImpositionService';
+import { resolveDimensionProfile } from '../services/PreflightService';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -475,5 +477,164 @@ async function handleOrderShip(req: Request, res: Response): Promise<void> {
 
 router.post('/production/orders/:id/ship', handleOrderShip);
 router.post('/orders/:id/ship', handleOrderShip);
+
+/**
+ * Helper to extract or normalize substrate name from order item
+ */
+function extractItemSubstrate(item: any): string {
+  const options = (typeof item.options === 'object' && item.options !== null ? item.options : {}) as Record<string, any>;
+  if (options.gsm) return String(options.gsm);
+  if (options.paper) {
+    const p = String(options.paper).toLowerCase();
+    if (p.includes('350')) return '350 GSM Artboard';
+    if (p.includes('100')) return '100 GSM Bond';
+    if (p.includes('120')) return '120 GSM Executive Bond';
+    if (p.includes('130')) return '130 GSM Gloss Art';
+    if (p.includes('170')) return '170 GSM Matte Art';
+    return String(options.paper);
+  }
+  const sku = (item.sku || '').toUpperCase();
+  if (sku.includes('LETTERHEAD')) return '100 GSM Bond';
+  if (sku.includes('FLYER')) return '130 GSM Gloss Art';
+  if (sku.includes('ENVELOPE')) return '100 GSM Royal Bond';
+  return '350 GSM Artboard';
+}
+
+/**
+ * POST /api/v1/admin/production/imposition/calculate & /api/v1/admin/production/impose
+ * Generates gang-run layout and vector SVG on Heidelberg sheets
+ */
+async function handleImpositionCalculate(req: Request, res: Response): Promise<void> {
+  try {
+    const { substrate, orderIds, sheetProfile = 'SM74_HALF', gutterMm } = req.body || {};
+
+    if (sheetProfile && !['SM74_HALF', 'CD102_FULL'].includes(sheetProfile)) {
+      res.status(400).json({
+        error: `Invalid sheetProfile '${sheetProfile}'. Supported profiles: SM74_HALF, CD102_FULL`,
+      });
+      return;
+    }
+
+    let orders;
+    if (Array.isArray(orderIds) && orderIds.length > 0) {
+      orders = await prisma.order.findMany({
+        where: { id: { in: orderIds } },
+        include: { items: true },
+        orderBy: { createdAt: 'asc' },
+      });
+    } else {
+      orders = await prisma.order.findMany({
+        where: {
+          status: {
+            in: [OrderStatus.PRODUCTION_QUEUED, OrderStatus.PLATE_MAKING],
+          },
+        },
+        include: { items: true },
+        orderBy: { createdAt: 'asc' },
+      });
+    }
+
+    const candidateItems: ImpositionCandidateItem[] = [];
+
+    for (const order of orders) {
+      for (const item of order.items) {
+        const itemSubstrate = extractItemSubstrate(item);
+        const profile = resolveDimensionProfile(item.sku);
+        const options = (typeof item.options === 'object' && item.options !== null ? item.options : {}) as Record<string, any>;
+
+        candidateItems.push({
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          itemId: item.id,
+          productName: item.productName,
+          sku: item.sku,
+          customerName: order.customerName,
+          customerEmail: order.customerEmail,
+          artworkFileId: item.artworkFileId,
+          shape: options.shape || 'standard',
+          substrate: itemSubstrate,
+          trimWidthMm: profile.trimWidthMm,
+          trimHeightMm: profile.trimHeightMm,
+          bleedMm: profile.bleedMm,
+          quantity: item.quantity,
+        });
+      }
+    }
+
+    const result = impositionService.calculateImposition(candidateItems, {
+      sheetProfile: sheetProfile as SheetProfileType,
+      targetSubstrate: substrate,
+      gutterMm: typeof gutterMm === 'number' ? gutterMm : undefined,
+    });
+
+    res.status(200).json(result);
+  } catch (err: any) {
+    console.error('[Admin Imposition Calculate Error]', err);
+    res.status(500).json({ error: 'Failed to calculate gang-run imposition layout' });
+  }
+}
+
+router.post('/production/imposition/calculate', handleImpositionCalculate);
+router.post('/production/impose', handleImpositionCalculate);
+
+/**
+ * POST /api/v1/admin/production/imposition/batch-advance
+ * Batch advances orders included in an imposition layout to PLATE_MAKING
+ */
+router.post('/production/imposition/batch-advance', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { orderIds, targetStatus = OrderStatus.PLATE_MAKING } = req.body || {};
+
+    if (!Array.isArray(orderIds) || orderIds.length === 0) {
+      res.status(400).json({ error: 'orderIds array must be provided and non-empty' });
+      return;
+    }
+
+    const orders = await prisma.order.findMany({
+      where: { id: { in: orderIds } },
+    });
+
+    if (orders.length === 0) {
+      res.status(404).json({ error: 'No matching orders found' });
+      return;
+    }
+
+    const operatorEmail = (req as any).customer?.email || 'admin@pixeltopieces.local';
+
+    const updates = orders.map((order) =>
+      prisma.order.update({
+        where: { id: order.id },
+        data: {
+          status: targetStatus,
+          updatedAt: new Date(),
+        },
+      })
+    );
+
+    const histories = orders.map((order) =>
+      prisma.orderStatusHistory.create({
+        data: {
+          orderId: order.id,
+          fromStatus: order.status,
+          toStatus: targetStatus,
+          operatorEmail,
+          notes: 'Gang-run imposition layout generated (Heidelberg CTP Plate Making)',
+        },
+      })
+    );
+
+    await prisma.$transaction([...updates, ...histories]);
+
+    res.status(200).json({
+      success: true,
+      count: orders.length,
+      targetStatus,
+      orderIds: orders.map((o) => o.id),
+    });
+  } catch (err: any) {
+    console.error('[Admin Imposition Batch Advance Error]', err);
+    res.status(500).json({ error: 'Failed to batch advance orders' });
+  }
+});
 
 export default router;

@@ -23,6 +23,15 @@ import {
   ArrowRight,
   Truck,
   Send,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  FileDown,
+  CheckSquare,
+  Square,
+  X,
+  Sparkles,
+  Grid,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -162,6 +171,117 @@ export default function ProductionQueuePage() {
   const [dispatchError, setDispatchError] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastSyncTime, setLastSyncTime] = useState<string>('');
+
+  // Imposition Planner State
+  const [isImpositionOpen, setIsImpositionOpen] = useState(false);
+  const [impositionProfile, setImpositionProfile] = useState<'SM74_HALF' | 'CD102_FULL'>('SM74_HALF');
+  const [impositionSubstrate, setImpositionSubstrate] = useState<string>('all');
+  const [selectedImpositionOrderIds, setSelectedImpositionOrderIds] = useState<string[]>([]);
+  const [impositionResult, setImpositionResult] = useState<any | null>(null);
+  const [impositionLoading, setImpositionLoading] = useState(false);
+  const [impositionError, setImpositionError] = useState<string | null>(null);
+  const [batchAdvancing, setBatchAdvancing] = useState(false);
+  const [impositionZoom, setImpositionZoom] = useState<number>(100);
+
+  // Derive unique substrates from active queue orders
+  const availableSubstrates = useMemo(() => {
+    const subs = new Set<string>();
+    orders.forEach((o) => {
+      o.items.forEach((it) => {
+        if (it.options?.gsm) subs.add(String(it.options.gsm));
+        else if (it.options?.paper) {
+          const p = String(it.options.paper).toLowerCase();
+          if (p.includes('350')) subs.add('350 GSM Artboard');
+          else if (p.includes('100')) subs.add('100 GSM Bond');
+          else if (p.includes('120')) subs.add('120 GSM Executive Bond');
+          else if (p.includes('130')) subs.add('130 GSM Gloss Art');
+          else if (p.includes('170')) subs.add('170 GSM Matte Art');
+          else subs.add(String(it.options.paper));
+        } else {
+          subs.add('350 GSM Artboard');
+        }
+      });
+    });
+    return Array.from(subs);
+  }, [orders]);
+
+  const fetchImposition = async (
+    profile: 'SM74_HALF' | 'CD102_FULL',
+    substrate: string,
+    orderIds?: string[]
+  ) => {
+    setImpositionLoading(true);
+    setImpositionError(null);
+    try {
+      const res = await fetch('/api/v1/admin/production/imposition/calculate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          sheetProfile: profile,
+          substrate: substrate === 'all' ? undefined : substrate,
+          orderIds: orderIds && orderIds.length > 0 ? orderIds : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setImpositionResult(data);
+      } else {
+        setImpositionError(data.error || 'Failed to calculate imposition layout');
+      }
+    } catch (err: any) {
+      setImpositionError(err.message || 'Network error fetching imposition');
+    } finally {
+      setImpositionLoading(false);
+    }
+  };
+
+  const openImpositionPlanner = () => {
+    setIsImpositionOpen(true);
+    setImpositionError(null);
+    const candidateIds = orders
+      .filter((o) => o.status === 'PRODUCTION_QUEUED' || o.status === 'PLATE_MAKING')
+      .map((o) => o.id);
+    setSelectedImpositionOrderIds(candidateIds);
+    fetchImposition(impositionProfile, impositionSubstrate, candidateIds);
+  };
+
+  const handleBatchAdvance = async () => {
+    if (!impositionResult?.ordersIncluded || impositionResult.ordersIncluded.length === 0) return;
+    setBatchAdvancing(true);
+    try {
+      const res = await fetch('/api/v1/admin/production/imposition/batch-advance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          orderIds: impositionResult.ordersIncluded,
+          targetStatus: 'PLATE_MAKING',
+        }),
+      });
+      if (res.ok) {
+        await fetchQueue(true);
+        fetchImposition(impositionProfile, impositionSubstrate);
+      }
+    } catch (err) {
+      console.error('Batch advance error:', err);
+    } finally {
+      setBatchAdvancing(false);
+    }
+  };
+
+  const handleExportSvg = () => {
+    if (!impositionResult?.svgLayout) return;
+    const blob = new Blob([impositionResult.svgLayout], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `heidelberg-${impositionProfile.toLowerCase()}-imposition-${Date.now()}.svg`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   // 1. Admin Guard: Redirect non-admins to /login with unauthorized message
   useEffect(() => {
@@ -482,6 +602,21 @@ export default function ProductionQueuePage() {
                   <span>Synced {lastSyncTime}</span>
                 </div>
               )}
+
+              {/* Imposition Planner Button */}
+              <button
+                id="open-imposition-btn"
+                onClick={openImpositionPlanner}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all shadow-xs border ${
+                  isDark
+                    ? 'bg-indigo-950/80 hover:bg-indigo-900 border-indigo-700/80 text-indigo-300 hover:text-white'
+                    : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-700'
+                }`}
+                title="Open Gang-Run Heidelberg Sheet Planner"
+              >
+                <Grid className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Imposition Planner</span>
+              </button>
 
               {/* Refresh Queue Button */}
               <button
@@ -1472,6 +1607,413 @@ export default function ProductionQueuePage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Heidelberg Sheet Gang-Run Imposition Modal */}
+      {isImpositionOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div
+            className={`w-full max-w-7xl max-h-[94vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden transition-colors ${
+              isDark ? 'bg-[#0B132B] border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
+            }`}
+          >
+            {/* Modal Header */}
+            <div className={`flex items-center justify-between px-6 py-4 border-b ${isDark ? 'border-slate-800 bg-[#0F1B3B]' : 'border-slate-200 bg-slate-50'}`}>
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-indigo-600/20 text-indigo-400 border border-indigo-500/30">
+                  <Grid className="w-5 h-5 text-indigo-400" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-black tracking-tight">Gang-Run Heidelberg Sheet Planner</h2>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 uppercase tracking-widest font-mono">
+                      CTP Layout Engine
+                    </span>
+                  </div>
+                  <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    Bounding grid optimization, Polar guillotine crop marks &amp; CMYK registration targets
+                  </p>
+                </div>
+              </div>
+
+              {/* Header Right: Profile Selector & Close */}
+              <div className="flex items-center gap-3">
+                {/* Press Profile Segmented Control */}
+                <div className={`flex rounded-lg p-1 border text-xs font-bold ${isDark ? 'bg-slate-900/90 border-slate-700' : 'bg-slate-100 border-slate-300'}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImpositionProfile('SM74_HALF');
+                      fetchImposition('SM74_HALF', impositionSubstrate, selectedImpositionOrderIds);
+                    }}
+                    className={`px-3 py-1.5 rounded-md transition-all ${
+                      impositionProfile === 'SM74_HALF'
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : isDark ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    SM 74 Half (736.6 × 508mm)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImpositionProfile('CD102_FULL');
+                      fetchImposition('CD102_FULL', impositionSubstrate, selectedImpositionOrderIds);
+                    }}
+                    className={`px-3 py-1.5 rounded-md transition-all ${
+                      impositionProfile === 'CD102_FULL'
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : isDark ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    CD 102 Full (1020 × 720mm)
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsImpositionOpen(false)}
+                  className={`p-2 rounded-lg transition-colors ${
+                    isDark ? 'hover:bg-slate-800 text-slate-400 hover:text-white' : 'hover:bg-slate-200 text-slate-500 hover:text-slate-800'
+                  }`}
+                  aria-label="Close"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body: 2 Columns */}
+            <div className="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+              {/* Left Column (4 cols): Substrate Filter, Metrics & Order Selection */}
+              <div className={`lg:col-span-4 border-r flex flex-col overflow-y-auto p-5 gap-5 ${
+                isDark ? 'border-slate-800 bg-[#090F21]' : 'border-slate-200 bg-slate-50/50'
+              }`}>
+                {/* Substrate Selector */}
+                <div>
+                  <label className={`block text-[11px] font-bold uppercase tracking-wider mb-2 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                    Target Substrate (GSM Matrix)
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImpositionSubstrate('all');
+                        fetchImposition(impositionProfile, 'all', selectedImpositionOrderIds);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                        impositionSubstrate === 'all'
+                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                          : isDark ? 'bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-500' : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'
+                      }`}
+                    >
+                      All GSM Substrates
+                    </button>
+                    {availableSubstrates.map((sub) => (
+                      <button
+                        key={sub}
+                        type="button"
+                        onClick={() => {
+                          setImpositionSubstrate(sub);
+                          fetchImposition(impositionProfile, sub, selectedImpositionOrderIds);
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                          impositionSubstrate === sub
+                            ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                            : isDark ? 'bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-500' : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'
+                        }`}
+                      >
+                        {sub}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Live Sheet Efficiency Metrics */}
+                {impositionResult && (
+                  <div className={`p-4 rounded-xl border ${
+                    isDark ? 'bg-slate-900/80 border-slate-800' : 'bg-white border-slate-200 shadow-xs'
+                  }`}>
+                    <div className="flex items-center justify-between mb-3">
+                      <span className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                        Layout Efficiency
+                      </span>
+                      <span className="font-mono text-sm font-black text-emerald-400">
+                        {impositionResult.sheetEfficiencyPercent}%
+                      </span>
+                    </div>
+
+                    {/* Progress Bar */}
+                    <div className="w-full h-2 rounded-full bg-slate-700 overflow-hidden mb-3">
+                      <div
+                        className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-500"
+                        style={{ width: `${Math.min(100, impositionResult.sheetEfficiencyPercent)}%` }}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                      <div className={`p-2 rounded-lg ${isDark ? 'bg-slate-800/80' : 'bg-slate-100'}`}>
+                        <div className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Capacity</div>
+                        <div className="font-mono font-bold text-sm text-indigo-400">
+                          {impositionResult.totalUpCount}-up
+                        </div>
+                      </div>
+                      <div className={`p-2 rounded-lg ${isDark ? 'bg-slate-800/80' : 'bg-slate-100'}`}>
+                        <div className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Utilized</div>
+                        <div className="font-mono font-bold text-sm text-emerald-400">
+                          {impositionResult.utilizedSlots} / {impositionResult.totalUpCount}
+                        </div>
+                      </div>
+                      <div className={`p-2 rounded-lg ${isDark ? 'bg-slate-800/80' : 'bg-slate-100'}`}>
+                        <div className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Grid</div>
+                        <div className="font-mono font-bold text-sm text-amber-400">
+                          {impositionResult.grid?.columns} × {impositionResult.grid?.rows}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className={`mt-3 pt-3 border-t text-[11px] flex justify-between ${isDark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-500'}`}>
+                      <span>Sheet: {impositionResult.sheetDimensions?.widthMm} × {impositionResult.sheetDimensions?.heightMm}mm</span>
+                      <span>Gripper: {impositionResult.margins?.gripperMm}mm lead</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Candidate Orders List */}
+                <div className="flex-1 flex flex-col min-h-[220px]">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className={`text-[11px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      Select Queued Items ({selectedImpositionOrderIds.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const eligible = orders.filter((o) => o.status === 'PRODUCTION_QUEUED' || o.status === 'PLATE_MAKING');
+                        if (selectedImpositionOrderIds.length === eligible.length) {
+                          setSelectedImpositionOrderIds([]);
+                          fetchImposition(impositionProfile, impositionSubstrate, []);
+                        } else {
+                          const allIds = eligible.map((o) => o.id);
+                          setSelectedImpositionOrderIds(allIds);
+                          fetchImposition(impositionProfile, impositionSubstrate, allIds);
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 transition-colors"
+                    >
+                      {selectedImpositionOrderIds.length === orders.filter((o) => o.status === 'PRODUCTION_QUEUED' || o.status === 'PLATE_MAKING').length
+                        ? 'Deselect All'
+                        : 'Select All'}
+                    </button>
+                  </div>
+
+                  <div className="space-y-2 overflow-y-auto max-h-56 pr-1">
+                    {orders
+                      .filter((o) => o.status === 'PRODUCTION_QUEUED' || o.status === 'PLATE_MAKING')
+                      .map((o) => {
+                        const isSelected = selectedImpositionOrderIds.includes(o.id);
+                        const isPlaced = impositionResult?.ordersIncluded?.includes(o.id);
+                        return (
+                          <div
+                            key={o.id}
+                            onClick={() => {
+                              const next = isSelected
+                                ? selectedImpositionOrderIds.filter((id) => id !== o.id)
+                                : [...selectedImpositionOrderIds, o.id];
+                              setSelectedImpositionOrderIds(next);
+                              fetchImposition(impositionProfile, impositionSubstrate, next);
+                            }}
+                            className={`p-3 rounded-lg border text-xs cursor-pointer transition-all flex items-start gap-2.5 ${
+                              isSelected
+                                ? isDark
+                                  ? 'bg-indigo-950/40 border-indigo-700/70 text-slate-100'
+                                  : 'bg-indigo-50/70 border-indigo-300 text-indigo-950'
+                                : isDark
+                                ? 'bg-slate-900/60 border-slate-800 text-slate-400 hover:border-slate-700'
+                                : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                            }`}
+                          >
+                            <div className="mt-0.5">
+                              {isSelected ? (
+                                <CheckSquare className="w-4 h-4 text-indigo-400" />
+                              ) : (
+                                <Square className={`w-4 h-4 ${isDark ? 'text-slate-600' : 'text-slate-400'}`} />
+                              )}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-mono font-bold">{o.orderNumber}</span>
+                                {isPlaced && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                                    Placed
+                                  </span>
+                                )}
+                              </div>
+                              <div className={`text-[11px] truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                {o.customerName} &bull; {o.items?.[0]?.productName || 'Custom Print'}
+                              </div>
+                              <div className="flex items-center gap-2 mt-1 text-[10px]">
+                                <span className="font-mono text-amber-400">Qty: {o.items?.[0]?.quantity || 1}</span>
+                                <span className={`px-1.5 py-0.5 rounded border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-600'}`}>
+                                  {o.items?.[0]?.options?.gsm || '350 GSM'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+
+                {/* Batch Action Buttons */}
+                <div className={`pt-4 border-t space-y-2 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                  <button
+                    type="button"
+                    disabled={impositionLoading || !impositionResult?.ordersIncluded?.length || batchAdvancing}
+                    onClick={handleBatchAdvance}
+                    className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md disabled:opacity-40"
+                  >
+                    {batchAdvancing ? (
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-4 h-4" />
+                    )}
+                    <span>Advance Forme to CTP Plate Making ({impositionResult?.ordersIncluded?.length || 0})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!impositionResult?.svgLayout}
+                    onClick={handleExportSvg}
+                    className={`w-full py-2 px-3 rounded-lg border font-bold text-xs flex items-center justify-center gap-2 transition-all ${
+                      isDark
+                        ? 'bg-slate-800 hover:bg-slate-750 text-slate-200 border-slate-700'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300 shadow-xs'
+                    }`}
+                  >
+                    <FileDown className="w-3.5 h-3.5" />
+                    <span>Export Vector SVG Forme</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Right Column (8 cols): Interactive Sheet Previewer */}
+              <div className={`lg:col-span-8 flex flex-col overflow-hidden ${
+                isDark ? 'bg-[#060A17]' : 'bg-slate-100'
+              }`}>
+                {/* Preview Toolbar */}
+                <div className={`flex items-center justify-between px-4 py-2.5 border-b ${
+                  isDark ? 'border-slate-800/80 bg-[#0B132B]/60' : 'border-slate-200 bg-white'
+                }`}>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-bold text-indigo-400 font-mono">
+                      {impositionProfile === 'SM74_HALF' ? 'HEIDELBERG SPEEDMASTER 74 (HALF SHEET)' : 'HEIDELBERG SPEEDMASTER CD 102 (FULL SHEET)'}
+                    </span>
+                    <span className={`text-[11px] ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>&bull;</span>
+                    <span className={`text-[11px] font-mono ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                      Printable: {impositionResult?.printableDimensions?.widthMm || 0} × {impositionResult?.printableDimensions?.heightMm || 0} mm
+                    </span>
+                  </div>
+
+                  {/* Zoom Controls */}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setImpositionZoom((prev) => Math.max(50, prev - 15))}
+                      className={`p-1.5 rounded-lg border transition-colors ${
+                        isDark ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
+                      title="Zoom Out"
+                    >
+                      <ZoomOut className="w-3.5 h-3.5" />
+                    </button>
+                    <span className={`px-2 text-xs font-mono font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      {impositionZoom}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setImpositionZoom((prev) => Math.min(200, prev + 15))}
+                      className={`p-1.5 rounded-lg border transition-colors ${
+                        isDark ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
+                      title="Zoom In"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImpositionZoom(100)}
+                      className={`p-1.5 rounded-lg border transition-colors ${
+                        isDark ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
+                      title="Reset Zoom"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* SVG Visualizer Area */}
+                <div className="flex-1 overflow-auto p-6 flex items-center justify-center relative select-none">
+                  {impositionLoading ? (
+                    <div className="flex flex-col items-center gap-3 text-indigo-400">
+                      <RefreshCw className="w-8 h-8 animate-spin" />
+                      <span className="text-xs font-mono uppercase tracking-wider">Calculating Imposition Geometry...</span>
+                    </div>
+                  ) : impositionError ? (
+                    <div className="flex flex-col items-center gap-2 p-6 rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 max-w-md text-center">
+                      <AlertTriangle className="w-6 h-6" />
+                      <span className="text-xs font-bold">{impositionError}</span>
+                      <button
+                        type="button"
+                        onClick={() => fetchImposition(impositionProfile, impositionSubstrate, selectedImpositionOrderIds)}
+                        className="mt-2 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors"
+                      >
+                        Retry Layout
+                      </button>
+                    </div>
+                  ) : impositionResult?.svgLayout ? (
+                    <div
+                      className="transition-transform duration-150 origin-center max-w-full flex items-center justify-center p-4 rounded-xl shadow-2xl bg-white/95"
+                      style={{ transform: `scale(${impositionZoom / 100})` }}
+                      dangerouslySetInnerHTML={{ __html: impositionResult.svgLayout }}
+                    />
+                  ) : (
+                    <div className="text-center text-xs text-slate-500">
+                      No imposition layout calculated yet.
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer Legend Bar */}
+                <div className={`px-5 py-2.5 border-t flex flex-wrap items-center justify-between text-[11px] ${
+                  isDark ? 'border-slate-800 bg-[#0B132B] text-slate-400' : 'border-slate-200 bg-white text-slate-600'
+                }`}>
+                  <div className="flex items-center gap-4">
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block" />
+                      15mm Lead Gripper Edge
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-xs border border-red-500 inline-block" />
+                      5mm Guillotine Crop Marks
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-cyan-400 inline-block" />
+                      CMYK Calibration Densitometer Strip
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full border border-slate-400 inline-block" />
+                      Concentric Crosshair Registration
+                    </span>
+                  </div>
+                  <div className="font-mono text-[10px] text-slate-500">
+                    Calculated: {impositionResult?.generatedAt ? new Date(impositionResult.generatedAt).toLocaleTimeString() : 'Ready'}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

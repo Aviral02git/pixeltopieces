@@ -407,7 +407,29 @@ Goal: Expand commercial catalog with dynamic dimension matrices (Letterheads, Fl
     - Frontend bundle build: `cd apps/web; npm run build` &rarr; 0 errors (built in 701ms).
     - Governance Tracker (`sheets/PixelToPieces_Sprint5.xlsx`): Row 7 (Step 4) marked `Status = Done`, `Verified? = Yes`.
 
-- [ ] **Step 5: Master Integration Verification & Multi-Product Flow Pass** [NEXT]
+- [x] **Step 5: Master Integration Verification & Multi-Product Flow Pass** [COMPLETED & VERIFIED - SPRINT 5 100% CLOSEOUT]
+  - Master Integration Automated Test Suite (`scripts/test-sprint5-final.mjs`):
+    - Executed 65 comprehensive, real-world integration assertions across all 7 operational sections with 100% pass rate (0 failed, 0 mocks):
+      - **Section 1 (Multi-SKU Cart & Dynamic Pre-Flight):** Registered customer, generated and uploaded 300 DPI compliant artwork for Visiting Cards (1075x661) and Letterheads A4 (2551x3579) to MinIO, added both to Redis cart, placed commercial order, and verified dynamic pre-flight inspection executed automatically per SKU.
+      - **Section 2 (Payment Gateway & HMAC Webhook):** Created gateway payment order (`POST /api/v1/payments/create-order`), generated valid HMAC-SHA256 signature using `WEBHOOK_SECRET`, dispatched `payment.captured` webhook, verified atomic status advance to `PRODUCTION_QUEUED`, and confirmed payment signature and payment ID relational persistence.
+      - **Section 3 (Prepress Print PDF Generation):** Generated press-ready vector PDFs for Visiting Cards and Letterheads A4, verified `printPdfFileId` persistence, and streamed PDF via Admin endpoint with valid `%PDF-1.` binary header, crop marks, slug metadata, and CMYK calibration bar.
+      - **Section 4 (Heidelberg Gang-Run Imposition & Batch Advance):** Queried `POST /api/v1/admin/production/imposition/calculate` for `SM74_HALF`, verified 55-up grid capacity, verified 81.6% layout efficiency, verified vector SVG forme containing 15mm lead edge gripper pattern, 5mm Polar guillotine crop marks, 9-patch CMYK densitometer strip, registration crosshairs, and Job Slug label. Executed `POST /api/v1/admin/production/imposition/batch-advance` to advance order to `PLATE_MAKING`.
+      - **Section 5 (Sequential Press Lifecycle):** Sequentially advanced order through `PLATE_MAKING` &rarr; `ON_PRESS` &rarr; `DIE_CUTTING` &rarr; `READY_TO_SHIP` with operator notes, verifying complete chronological audit trail in `OrderStatusHistory`.
+      - **Section 6 (Logistics Dispatch & Mailhog Notification):** Dispatched order via `POST /api/v1/admin/production/orders/:id/ship` with Blue Dart Express carrier and AWB tracking number, verified order status updated to `SHIPPED` with `shippedAt` timestamp, and confirmed Mailhog captured customer dispatch email notification.
+      - **Section 7 (Customer Account Portal Reflection):** Queried `GET /api/v1/orders/my-orders`, verified customer sees live status `SHIPPED`, carrier details, tracking number, and all 2 line items.
+  - Regression Testing:
+    - `test-sprint5-step1.mjs`: 11/11 tests passed.
+    - `test-sprint5-step2.mjs`: 35/35 tests passed.
+    - `test-sprint5-step3.mjs`: 47/47 tests passed.
+    - `test-sprint5-step4.mjs`: 28/28 tests passed.
+    - `test-sprint5-final.mjs`: 65/65 tests passed.
+    - **Total Cumulative Automated Coverage for Sprint 5:** 186/186 assertions passed (100%).
+  - Build & Typecheck Verifications:
+    - Backend Typecheck: `cd apps/api; npx tsc --noEmit` &rarr; 0 errors.
+    - Frontend Production Bundle: `cd apps/web; npm run build` &rarr; 0 errors (built in 468ms).
+  - Governance Workbook Synchronization:
+    - Authoritative tracker `sheets/PixelToPieces_Sprint5.xlsx`: Row 8 (Step 5) marked `Status = Done`, `Verified? = Yes` with soft green fill `#C6E0B4`.
+    - Entire Sprint 5 backlog (Steps 1 through 5) is 100% Completed, Verified, and Ready for Deployment.
 
 
 

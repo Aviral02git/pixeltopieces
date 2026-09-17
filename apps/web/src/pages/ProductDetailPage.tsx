@@ -14,8 +14,10 @@ import {
   ShoppingCart, 
   Check,
   Mail,
-  Printer
+  Printer,
+  Eye
 } from 'lucide-react';
+import { ProofingModal } from '../components/ProofingModal';
 
 interface VariantOption {
   id: string;
@@ -91,6 +93,9 @@ export default function ProductDetailPage() {
   const [uploading, setUploading] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isProofingOpen, setIsProofingOpen] = useState<boolean>(false);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
+  const [isProofApproved, setIsProofApproved] = useState<boolean>(false);
 
   // Toast state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -212,6 +217,13 @@ export default function ProductDetailPage() {
     }
 
     setUploading(true);
+    if (localPreviewUrl) {
+      URL.revokeObjectURL(localPreviewUrl);
+    }
+    const previewUrl = URL.createObjectURL(file);
+    setLocalPreviewUrl(previewUrl);
+    setIsProofApproved(false);
+
     const formData = new FormData();
     formData.append('file', file);
 
@@ -668,24 +680,48 @@ export default function ProductDetailPage() {
                       <FileText className="w-5 h-5" />
                     </div>
                     <div>
-                      <p className="text-xs font-bold text-gray-900 truncate max-w-[200px] sm:max-w-sm">
-                        {uploadedFile.name}
-                      </p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs font-bold text-gray-900 truncate max-w-[180px] sm:max-w-xs">
+                          {uploadedFile.name}
+                        </p>
+                        {isProofApproved && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            <Check className="w-3 h-3 text-emerald-600" />
+                            Proof Approved
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[10px] text-emerald-700">
                         {(uploadedFile.size / (1024 * 1024)).toFixed(2)} MB &bull; Uploaded & Verified
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUploadedFile(null);
-                      if (fileInputRef.current) fileInputRef.current.value = '';
-                    }}
-                    className="text-xs text-gray-400 hover:text-rose-600 font-semibold px-2 py-1"
-                  >
-                    Change
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsProofingOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                      title="Inspect trim, bleed, and safe margins on canvas"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Visual Proof</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUploadedFile(null);
+                        if (localPreviewUrl) {
+                          URL.revokeObjectURL(localPreviewUrl);
+                          setLocalPreviewUrl(null);
+                        }
+                        setIsProofApproved(false);
+                        if (fileInputRef.current) fileInputRef.current.value = '';
+                      }}
+                      className="text-xs text-gray-400 hover:text-rose-600 font-semibold px-2 py-1 cursor-pointer"
+                    >
+                      Change
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div>
@@ -799,6 +835,24 @@ export default function ProductDetailPage() {
           </div>
         </div>
       </div>
+      {/* Visual Proofing Canvas Modal */}
+      {product && (
+        <ProofingModal
+          isOpen={isProofingOpen}
+          onClose={() => setIsProofingOpen(false)}
+          artworkUrl={localPreviewUrl || (uploadedFile ? `/api/v1/uploads/${uploadedFile.fileId}` : null)}
+          productName={product.name}
+          sku={product.sku}
+          trimWidthMm={product.trimWidthMm || (product.sku === 'LETTERHEAD_A4' ? 210 : product.sku === 'FLYER_A5' ? 148 : product.sku === 'ENVELOPE_DL' ? 220 : 85)}
+          trimHeightMm={product.trimHeightMm || (product.sku === 'LETTERHEAD_A4' ? 297 : product.sku === 'FLYER_A5' ? 210 : product.sku === 'ENVELOPE_DL' ? 110 : 55)}
+          bleedMm={product.bleedMm || 3}
+          onApproved={() => {
+            setIsProofApproved(true);
+            setToastMessage('Visual proof verified & approved for prepress!');
+            setTimeout(() => setToastMessage(null), 3500);
+          }}
+        />
+      )}
     </div>
   );
 }

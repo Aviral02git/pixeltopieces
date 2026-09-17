@@ -406,6 +406,7 @@ router.get('/my-orders', requireAuth, async (req: Request, res: Response): Promi
           totalPrice: Number(it.totalPrice),
           options: it.options,
           artworkFileId: it.artworkFileId,
+          printPdfFileId: (it as any).printPdfFileId || null,
           preflightReport: it.preflightReport,
         })),
         address: order.address
@@ -480,6 +481,7 @@ router.get('/:orderId', async (req: Request, res: Response): Promise<void> => {
         totalPrice: Number(it.totalPrice),
         options: it.options,
         artworkFileId: it.artworkFileId,
+        printPdfFileId: (it as any).printPdfFileId || null,
         preflightReport: it.preflightReport,
       })),
       address: order.address

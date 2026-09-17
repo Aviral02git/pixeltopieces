@@ -363,8 +363,51 @@ Goal: Expand commercial catalog with dynamic dimension matrices (Letterheads, Fl
     - Frontend bundle build: `cd apps/web; npm run build` &rarr; 0 errors (built in 888ms).
     - Governance Tracker (`sheets/PixelToPieces_Sprint5.xlsx`): Row 6 (Step 3) marked `Status = Done`, `Verified? = Yes` with `#C6E0B4` soft green fill.
 
-- [ ] **Step 4: Customer Visual Proofing Canvas & Hi-Res Print PDF Generator** [NEXT]
-- [ ] **Step 5: Master Integration Verification & Multi-Product Flow Pass** [PENDING]
+- [x] **Step 4: Customer Visual Proofing Canvas & Hi-Res Print PDF Generator** [COMPLETED & VERIFIED]
+  - Prepress Vector PDF Generation Engine (`apps/api/src/services/PdfGeneratorService.ts`):
+    - Powered by vector PDF engine (`pdfkit` / `@types/pdfkit`) with precise metric-to-point conversions (1 mm = 2.83465 pt).
+    - Resolves product dimension profile dynamically (`resolveDimensionProfile(sku)`):
+      - VISITING_CARD: 85 × 55 mm trim
+      - LETTERHEAD_A4: 210 × 297 mm trim
+      - FLYER_A5: 148 × 210 mm trim
+      - ENVELOPE_DL: 220 × 110 mm trim
+    - Computes 1:1 Page Size = Trim + 2 × Bleed (3mm) + 2 × Slug Margin (10mm).
+    - Fetches and normalizes artwork buffer from MinIO storage, embedding into the exact 3mm Bleed Box.
+    - Draws 4 corner L-shaped 5mm Polar guillotine crop marks positioned outside trim lines with a 0.5mm clearance offset.
+    - Renders 9-patch CMYK calibration densitometer strip (Cyan, Magenta, Yellow, Key, 3C Neutral Gray).
+    - Draws concentric circle registration crosshair targets at page edge midpoints.
+    - Adds Press Slug metadata header: Job ID, SKU, Substrate, Prepress Timestamp, and Color Profile (ISO Coated v2 / SWOP CMYK).
+    - Uploads generated PDF to MinIO bucket (`pixeltopieces`) as `pxp-print-<uuid>.pdf`.
+  - Database Schema & Relational Storage (`apps/api/prisma/schema.prisma`):
+    - Added `printPdfFileId String? @map("print_pdf_file_id")` to `OrderItem` model.
+    - Synchronized schema via `prisma db push` and regenerated Prisma Client on host and Docker container.
+  - Backend Prepress API Endpoints (`apps/api/src/routes/admin.ts`, `apps/api/src/routes/preflight.ts`):
+    - `POST /api/v1/preflight/generate-pdf/:orderItemId`: Prepress generation endpoint that triggers `PdfGeneratorService.generatePrintReadyPdf` and persists `printPdfFileId` to PostgreSQL `order_items`.
+    - `GET /api/v1/admin/production/orders/:orderId/items/:itemId/pdf` (and alias `/orders/:orderId/items/:itemId/pdf`):
+      - Strictly guarded by `adminAuth` (401 Unauthorized for unauthenticated, 403 Forbidden for customer).
+      - If PDF is already generated, streams file directly from MinIO; otherwise generates on-the-fly, persists to DB, and streams.
+      - Sets headers: `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="pxp-print-<orderNumber>-<sku>.pdf"`, and `Content-Length`.
+  - Frontend Interactive Visual Proofing Canvas (`apps/web/src/components/ProofingModal.tsx`):
+    - Modal dialog displaying interactive SVG overlay over the customer's high-resolution artwork:
+      - Red dashed Bleed Boundary (+3mm cut tolerance zone).
+      - Cyan solid Trim Cut Line (final finished size).
+      - Green dashed Safe Margin Zone (3mm inside trim where text and logos must remain).
+    - Real-time dimension indicators displaying Trim, Bleed, and Safe dimensions in millimeters.
+    - Layer visibility toggles: Bleed Box, Trim Line, Safe Area.
+    - Pan/Zoom controls (Zoom In, Zoom Out, Reset 100%) and responsive canvas scaling.
+    - Educational warning banner explaining the purpose of bleed and safe zones to avoid text clipping.
+    - Mandatory Customer Proof Approval checkbox ("I have verified that all critical text is within the green safe zone...").
+  - Storefront & Operator Integration:
+    - `ProductDetailPage.tsx`: Added "Visual Proof & Margins" button on uploaded artwork card, launching `ProofingModal` with live preview and approval state badge.
+    - `ProductionQueuePage.tsx`: Added "Print PDF" download button on order item cards linking directly to `/api/v1/admin/production/orders/:orderId/items/:itemId/pdf`.
+  - Verification & Governance:
+    - Master automated test suite `scripts/test-sprint5-step4.mjs`: All 28/28 assertions passed (0 failed) across all 4 sections (Prepress PDF generation, Admin RBAC & PDF streaming, Multi-Product catalog generation for Letterhead A4 & Flyer A5, Database persistence & admin queue sync).
+    - Full regression suite passed: `test-sprint5-step1.mjs` (11/11 passed), `test-sprint5-step2.mjs` (35/35 passed), `test-sprint5-step3.mjs` (47/47 passed).
+    - TypeScript compilation: `cd apps/api; npx tsc --noEmit` &rarr; 0 errors.
+    - Frontend bundle build: `cd apps/web; npm run build` &rarr; 0 errors (built in 701ms).
+    - Governance Tracker (`sheets/PixelToPieces_Sprint5.xlsx`): Row 7 (Step 4) marked `Status = Done`, `Verified? = Yes`.
+
+- [ ] **Step 5: Master Integration Verification & Multi-Product Flow Pass** [NEXT]
 
 
 

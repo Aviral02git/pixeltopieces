@@ -142,6 +142,7 @@ model OrderItem {
   options         Json
   artworkFileId   String   @map("artwork_file_id")
   preflightReport Json?    @map("preflight_report")
+  printPdfFileId  String?  @map("print_pdf_file_id")
 
   order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
 

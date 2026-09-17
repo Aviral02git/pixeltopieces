@@ -6,6 +6,8 @@ import { OrderStateMachine } from '../services/OrderStateMachine';
 import { MailhogEmailAdapter } from '../infrastructure/adapters/MailhogEmailAdapter';
 import { impositionService, ImpositionCandidateItem, SheetProfileType } from '../services/ImpositionService';
 import { resolveDimensionProfile } from '../services/PreflightService';
+import { pdfGeneratorService } from '../services/PdfGeneratorService';
+import { MinioStorageAdapter } from '../infrastructure/adapters/MinioStorageAdapter';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -636,5 +638,68 @@ router.post('/production/imposition/batch-advance', async (req: Request, res: Re
     res.status(500).json({ error: 'Failed to batch advance orders' });
   }
 });
+
+/**
+ * GET /api/v1/admin/production/orders/:orderId/items/:itemId/pdf
+ * Streams or generates a press-ready CMYK PDF with crop marks and embedded bleed
+ */
+async function handleOrderItemPrintPdf(req: Request, res: Response): Promise<void> {
+  try {
+    const { orderId, itemId } = req.params;
+
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { items: true },
+    });
+
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+
+    const item = order.items.find((it) => it.id === itemId);
+    if (!item) {
+      res.status(404).json({ error: 'Order item not found' });
+      return;
+    }
+
+    const bucketName = process.env.MINIO_BUCKET || 'pixeltopieces';
+    const storageAdapter = new MinioStorageAdapter();
+
+    let pdfBuffer: Buffer;
+    let fileName = `pxp-print-${order.orderNumber}-${item.sku || 'item'}.pdf`;
+
+    if (item.printPdfFileId && (await storageAdapter.fileExists(bucketName, item.printPdfFileId))) {
+      pdfBuffer = await storageAdapter.getFileBuffer(bucketName, item.printPdfFileId);
+    } else {
+      const result = await pdfGeneratorService.generatePrintReadyPdf({
+        artworkFileId: item.artworkFileId,
+        sku: item.sku,
+        orderNumber: order.orderNumber,
+        customerName: order.customerName,
+        options: item.options as Record<string, any>,
+      });
+
+      pdfBuffer = result.buffer;
+      fileName = result.fileName;
+
+      await prisma.orderItem.update({
+        where: { id: item.id },
+        data: { printPdfFileId: result.fileId },
+      });
+    }
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', pdfBuffer.length);
+    res.status(200).send(pdfBuffer);
+  } catch (err: any) {
+    console.error('[Admin Print PDF Error]', err);
+    res.status(500).json({ error: 'Failed to generate or retrieve print-ready PDF' });
+  }
+}
+
+router.get('/production/orders/:orderId/items/:itemId/pdf', handleOrderItemPrintPdf);
+router.get('/orders/:orderId/items/:itemId/pdf', handleOrderItemPrintPdf);
 
 export default router;

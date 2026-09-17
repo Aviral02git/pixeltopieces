@@ -27,6 +27,7 @@ import {
   ZoomOut,
   Maximize2,
   FileDown,
+  FileText,
   CheckSquare,
   Square,
   X,
@@ -57,6 +58,7 @@ interface OrderItem {
   totalPrice: string | number;
   options: Record<string, any>;
   artworkFileId: string;
+  printPdfFileId?: string | null;
   preflightReport?: PreflightReport | null;
 }
 
@@ -1349,6 +1351,23 @@ export default function ProductionQueuePage() {
                             >
                               <Download className="w-3.5 h-3.5" />
                               <span>Download Hi-Res for CTP</span>
+                            </a>
+
+                            {/* Download Print-Ready PDF Button */}
+                            <a
+                              href={`/api/v1/admin/production/orders/${order.id}/items/${item.id}/pdf`}
+                              download={`PXP_PRINT_${order.orderNumber}_${item.id}.pdf`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-xs transition-all ${
+                                isDark
+                                  ? 'bg-blue-600 hover:bg-blue-500 text-white hover:shadow-blue-900/30'
+                                  : 'bg-blue-700 hover:bg-blue-600 text-white hover:shadow-blue-200'
+                              }`}
+                              title="Download Press-Ready CMYK PDF with bleed, slug, densitometer & crop marks"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>Print PDF</span>
                             </a>
 
                             {/* Preflight Details Toggle Button */}

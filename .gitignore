@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# pxp / sept-development
+node_modules/
+**/node_modules/
+sheets/
+manual-verification*
+scripts/test-sprint5-step1.mjs
+docs/walkthroughs/*

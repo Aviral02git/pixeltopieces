@@ -1,0 +1,110 @@
+# PixelToPieces Architecture Parameters
+# Companion to PIXELTOPIECES.md
+# All version numbers, stack choices, and thresholds live here.
+# Specs reference this file; never duplicate values.
+
+project:
+  name: pixeltopieces
+  phase_1_scope: storefront_cart_checkout_admin_file_upload_ordering
+  phase_2_scope: in_browser_design_editor
+  team: 2_developers_in_house
+  build_tool: agentic_ai_antigravity
+
+stack:
+  frontend: react_vite
+  backend: node_express
+  database: postgresql
+  database_orm: prisma
+  file_storage: s3_compatible_object_storage
+  payments: razorpay
+  hosting_frontend: TBD
+  hosting_backend: TBD
+
+product_data_model:
+  # See docs/specs/product-catalog.md for full schema
+  categories_launch:
+    - visiting_cards
+    - stationery_letterheads
+    # confirm remaining launch categories with business
+  variant_axes: [size, material, finish, quantity_tier]
+
+order_flow_v1:
+  design_input: customer_file_upload   # Phase 1 — no in-browser editor yet
+  file_validation: [file_type, file_size, basic_resolution_check]
+  print_spec_enforcement: informational_only  # checklist shown to customer, not enforced live in v1
+  fulfillment_handoff: admin_dashboard_manual_download   # matches existing manual press workflow
+
+order_flow_v2_editor:
+  canvas_library: fabric_js
+  export_pipeline: TBD   # pdfkit / pdf-lib — decide in Phase 2 planning
+  bleed_safety_enforcement: live_in_editor
+
+architecture_pattern:
+  external_service_abstraction: port_adapter_pattern
+  rule: business_logic_calls_a_port_interface_never_the_concrete_sdk_directly
+  rationale: swap_minio_for_s3_or_dotenv_for_vault_later_by_writing_one_new_adapter_no_business_logic_change
+  reference_ports: [BlobStorePort, SecretsPort, PaymentPort, EmailPort]
+
+object_storage:
+  local_dev_adapter: minio            # S3-compatible, self-hosted, free, runs in docker-compose
+  production_adapter: TBD             # aws_s3 / azure_blob / gcs — swap when ready to launch, same port interface
+  abstraction: blob_store_port
+  rationale: develop_and_test_for_free_swap_to_paid_cloud_storage_at_launch_with_zero_call_site_changes
+
+secrets:
+  local_dev: dotenv_file
+  production_target: TBD              # vault / aws_secrets_manager / doppler — decide nearer launch
+  abstraction: secrets_port
+  no_secret_in_code_or_git: true
+
+cache_and_sessions:
+  tool: redis
+  version: "7.x"
+  purpose: [cart_session_store, rate_limiting, application_cache]
+  local_dev: docker_compose_service
+  production: TBD                     # managed redis or self-hosted — decide nearer launch
+
+email:
+  library: nodemailer
+  transport: smtp
+  local_dev: mailhog                  # catches outgoing mail locally in a web UI, nothing actually sent, free
+  production: TBD                     # SES / SendGrid / Postmark — swap via same transport interface
+
+logging:
+  library: winston
+  format: structured_json
+  local_dev: console_transport
+  production: TBD                     # ship to a log service later if needed — not MVP-blocking
+
+observability:
+  metrics: prom_client_optional       # add once real traffic justifies it — not needed for MVP
+  local_dev_dashboard: none_required_for_mvp
+
+ci_cd:
+  pipeline: github_actions            # free for this repo size
+
+containerization:
+  local_dev: docker_compose
+  compose_services: [postgres, redis, minio, mailhog, backend_api, frontend, adminer_or_pgadmin_optional]
+  base_image_backend: "node:20-alpine"   # confirm exact node version with dev team
+  volumes: bind_mount_src_for_hot_reload
+  env_source: single_env_file_at_repo_root_referenced_by_compose
+  rationale: two_devs_need_identical_db_and_service_versions_without_manual_setup
+  production: TBD   # decide once hosting provider is chosen — same images, different compose/orchestration target
+
+testing:
+  unit: TBD
+  e2e: TBD
+  coverage_target_percent: 70   # lighter than Echelons — single small team, adjust as needed
+
+file_upload_limits:
+  max_file_size_mb: 30
+  accepted_types: [pdf, png, jpg, tiff]
+
+multi_language:
+  scope: english_only_v1
+
+open_decisions:
+  # - frontend_framework_react_vs_nextjs (Decided: React/Vite)
+  - hosting_provider_choice
+  - exact launch category list beyond visiting_cards
